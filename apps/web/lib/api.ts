@@ -19,6 +19,21 @@ export type LoginRequest = {
   password: string;
 };
 
+export type SignupRole = "STUDENT" | "FACULTY" | "STAFF" | "GUARDIAN" | "ALUMNI";
+
+export type SignupRequest = LoginRequest & {
+  displayName: string;
+  role: SignupRole;
+};
+
+export type SignupRequestResponse = {
+  id: string;
+  displayName: string;
+  email: string;
+  requestedRole: string;
+  createdAt: string;
+};
+
 export type LoginResponse = {
   accessToken: string;
   userId: string;
@@ -124,6 +139,23 @@ export const api = {
     apiFetch<LoginResponse>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  signup: (body: SignupRequest) =>
+    apiFetch<{ message: string }>("/api/v1/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  pendingSignupRequests: (tenantId: string) =>
+    apiFetch<SignupRequestResponse[]>("/api/v1/auth/signup-requests", {
+      headers: { "X-Tenant-ID": tenantId },
+    }),
+  approveSignup: (requestId: string) =>
+    apiFetch<{ approved: boolean }>(`/api/v1/auth/signup-requests/${requestId}/approve`, {
+      method: "POST",
+    }),
+  rejectSignup: (requestId: string) =>
+    apiFetch<{ rejected: boolean }>(`/api/v1/auth/signup-requests/${requestId}/reject`, {
+      method: "POST",
     }),
   me: (tenantId: string) =>
     apiFetch<MeResponse>("/api/v1/auth/me", {

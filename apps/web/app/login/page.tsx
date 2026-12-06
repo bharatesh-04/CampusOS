@@ -60,6 +60,9 @@ export default function LoginPage() {
             {mutation.isPending ? "Signing in…" : "Sign in"}
           </button>
         </form>
+        <p className="auth-switch">
+          New to CampusOS? <a href="/signup">Create an account</a>
+        </p>
       </section>
     </main>
   );

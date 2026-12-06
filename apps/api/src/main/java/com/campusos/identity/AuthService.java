@@ -6,6 +6,8 @@ import com.campusos.identity.AuthDtos.LoginResponse;
 import com.campusos.identity.AuthDtos.PasswordReset;
 import com.campusos.identity.AuthDtos.PasswordResetRequest;
 import com.campusos.identity.AuthDtos.SessionResponse;
+import com.campusos.identity.AuthDtos.SignupRequest;
+import com.campusos.identity.AuthDtos.SignupRequestResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -14,11 +16,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AuthService {
@@ -30,6 +35,164 @@ public class AuthService {
     public AuthService(JdbcTemplate jdbcTemplate, JwtService jwtService) {
         this.jdbcTemplate = jdbcTemplate;
         this.jwtService = jwtService;
+    }
+
+    @Transactional
+    public void signup(SignupRequest request) {
+        UUID tenantId = jdbcTemplate.queryForObject(
+            "SELECT id FROM tenants WHERE code = ? AND deleted_at IS NULL AND status = 'ACTIVE'",
+            UUID.class,
+            request.tenantCode().trim().toUpperCase(Locale.ROOT)
+        );
+        setTenantContext(tenantId);
+
+        UUID userId = UUID.randomUUID();
+        jdbcTemplate.update(
+            """
+            INSERT INTO users (id, tenant_id, email, display_name, password_hash, status)
+            VALUES (?, ?, ?, ?, ?, 'INVITED')
+            """,
+            userId,
+            tenantId,
+            request.email().trim().toLowerCase(Locale.ROOT),
+            request.displayName().trim(),
+            passwordEncoder.encode(request.password())
+        );
+        jdbcTemplate.update(
+            """
+            INSERT INTO signup_requests (tenant_id, user_id, requested_role)
+            VALUES (?, ?, ?)
+            """,
+            tenantId,
+            userId,
+            request.role().name()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<SignupRequestResponse> pendingSignupRequests(UUID tenantId) {
+        setTenantContext(tenantId);
+        return jdbcTemplate.query(
+            """
+            SELECT sr.id, u.display_name, u.email, sr.requested_role, sr.created_at
+            FROM signup_requests sr
+            JOIN users u ON u.id = sr.user_id AND u.tenant_id = sr.tenant_id
+            WHERE sr.tenant_id = ? AND sr.status = 'PENDING'
+            ORDER BY sr.created_at
+            """,
+            (resultSet, rowNum) -> new SignupRequestResponse(
+                resultSet.getObject("id", UUID.class),
+                resultSet.getString("display_name"),
+                resultSet.getString("email"),
+                resultSet.getString("requested_role"),
+                resultSet.getTimestamp("created_at").toInstant()
+            ),
+            tenantId
+        );
+    }
+
+    @Transactional
+    public void approveSignup(UUID tenantId, UUID reviewerId, UUID requestId) {
+        setTenantContext(tenantId);
+        SignupReviewRow signup = loadPendingSignup(tenantId, requestId);
+        String roleCode = "SELF_REGISTERED_" + signup.requestedRole();
+        String roleName = "Self-registered " + signup.requestedRole().toLowerCase(Locale.ROOT);
+        jdbcTemplate.update(
+            """
+            INSERT INTO roles (tenant_id, code, name, description)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (tenant_id, code) DO NOTHING
+            """,
+            tenantId,
+            roleCode,
+            roleName,
+            "Role used for approved self-service signup requests"
+        );
+        UUID roleId = jdbcTemplate.queryForObject(
+            "SELECT id FROM roles WHERE tenant_id = ? AND code = ? AND deleted_at IS NULL",
+            UUID.class,
+            tenantId,
+            roleCode
+        );
+        jdbcTemplate.update(
+            """
+            INSERT INTO role_assignments (tenant_id, user_id, role_id, assigned_by)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING
+            """,
+            tenantId,
+            signup.userId(),
+            roleId,
+            reviewerId
+        );
+        int activated = jdbcTemplate.update(
+            "UPDATE users SET status = 'ACTIVE', updated_at = now() "
+                + "WHERE tenant_id = ? AND id = ? AND status = 'INVITED'",
+            tenantId,
+            signup.userId()
+        );
+        if (activated != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Signup account is no longer pending");
+        }
+        jdbcTemplate.update(
+            """
+            UPDATE signup_requests
+            SET status = 'APPROVED', reviewed_by = ?, reviewed_at = now(), updated_at = now()
+            WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
+            """,
+            reviewerId,
+            tenantId,
+            requestId
+        );
+    }
+
+    @Transactional
+    public void rejectSignup(UUID tenantId, UUID reviewerId, UUID requestId) {
+        setTenantContext(tenantId);
+        SignupReviewRow signup = loadPendingSignup(tenantId, requestId);
+        int disabled = jdbcTemplate.update(
+            "UPDATE users SET status = 'DISABLED', updated_at = now() "
+                + "WHERE tenant_id = ? AND id = ? AND status = 'INVITED'",
+            tenantId,
+            signup.userId()
+        );
+        if (disabled != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Signup account is no longer pending");
+        }
+        jdbcTemplate.update(
+            """
+            UPDATE signup_requests
+            SET status = 'REJECTED', reviewed_by = ?, reviewed_at = now(), updated_at = now()
+            WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
+            """,
+            reviewerId,
+            tenantId,
+            requestId
+        );
+    }
+
+    private SignupReviewRow loadPendingSignup(UUID tenantId, UUID requestId) {
+        try {
+            return jdbcTemplate.queryForObject(
+                """
+                SELECT user_id, requested_role
+                FROM signup_requests
+                WHERE tenant_id = ? AND id = ? AND status = 'PENDING'
+                FOR UPDATE
+                """,
+                (resultSet, rowNum) -> new SignupReviewRow(
+                    resultSet.getObject("user_id", UUID.class),
+                    resultSet.getString("requested_role")
+                ),
+                tenantId,
+                requestId
+            );
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Signup request is not pending or does not exist"
+            );
+        }
     }
 
     @Transactional
@@ -427,6 +590,8 @@ public class AuthService {
         Instant revokedAt,
         String email
     ) {}
+
+    private record SignupReviewRow(UUID userId, String requestedRole) {}
 
     public record LoginResult(
         String accessToken,

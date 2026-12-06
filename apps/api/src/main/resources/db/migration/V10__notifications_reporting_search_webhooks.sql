@@ -1,3 +1,4 @@
+-- Notifications, reporting, search, and webhooks.
 CREATE TABLE notification_preferences (
     id uuid PRIMARY KEY DEFAULT campusos.uuid_v7(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),

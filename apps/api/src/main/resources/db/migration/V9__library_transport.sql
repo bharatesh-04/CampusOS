@@ -1,3 +1,4 @@
+-- Library and transport resources.
 CREATE TABLE library_books (
     id uuid PRIMARY KEY DEFAULT campusos.uuid_v7(),
     tenant_id uuid NOT NULL REFERENCES tenants(id),

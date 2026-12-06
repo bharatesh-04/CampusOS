@@ -7,6 +7,15 @@ test("login screen validates required fields", async ({ page }) => {
   await expect(page.getByLabel("Institution code")).toBeVisible();
 });
 
+test("signup allows campus roles without offering administrator access", async ({ page }) => {
+  await page.goto("/signup");
+  await expect(page.getByRole("heading", { name: "Create an account" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Student" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Faculty" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Alumni" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Administrator" })).toHaveCount(0);
+});
+
 test("dashboard shell and attention feed", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Good morning" })).toBeVisible();

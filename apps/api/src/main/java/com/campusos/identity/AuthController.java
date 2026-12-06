@@ -7,6 +7,9 @@ import com.campusos.identity.AuthDtos.PasswordReset;
 import com.campusos.identity.AuthDtos.PasswordResetRequest;
 import com.campusos.identity.AuthDtos.RefreshResponse;
 import com.campusos.identity.AuthDtos.SessionResponse;
+import com.campusos.identity.AuthDtos.SignupRequest;
+import com.campusos.identity.AuthDtos.SignupRequestResponse;
+import com.campusos.identity.AuthDtos.SignupResponse;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -16,12 +19,15 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,6 +48,43 @@ public class AuthController {
         this.authService = authService;
         this.jwtService = jwtService;
         this.cookieSecure = cookieSecure;
+    }
+
+    @PostMapping("/signup")
+    public ResponseEntity<SignupResponse> signup(@Valid @RequestBody SignupRequest request) {
+        authService.signup(request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+            .body(new SignupResponse(
+                "Signup submitted. An administrator must approve your account before you can sign in."
+            ));
+    }
+
+    @GetMapping("/signup-requests")
+    public List<SignupRequestResponse> signupRequests(
+        @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        requireUserManagement(principal);
+        return authService.pendingSignupRequests(principal.tenantId());
+    }
+
+    @PostMapping("/signup-requests/{requestId}/approve")
+    public ResponseEntity<Map<String, Boolean>> approveSignup(
+        @AuthenticationPrincipal UserPrincipal principal,
+        @PathVariable UUID requestId
+    ) {
+        requireUserManagement(principal);
+        authService.approveSignup(principal.tenantId(), principal.id(), requestId);
+        return ResponseEntity.ok(Map.of("approved", true));
+    }
+
+    @PostMapping("/signup-requests/{requestId}/reject")
+    public ResponseEntity<Map<String, Boolean>> rejectSignup(
+        @AuthenticationPrincipal UserPrincipal principal,
+        @PathVariable UUID requestId
+    ) {
+        requireUserManagement(principal);
+        authService.rejectSignup(principal.tenantId(), principal.id(), requestId);
+        return ResponseEntity.ok(Map.of("rejected", true));
     }
 
     @PostMapping("/login")
@@ -190,5 +233,13 @@ public class AuthController {
             return null;
         }
         return value.length() <= maxLength ? value : value.substring(0, maxLength);
+    }
+
+    private void requireUserManagement(UserPrincipal principal) {
+        boolean canManageUsers = principal.getAuthorities().stream()
+            .anyMatch(authority -> "IDENTITY.USERS.MANAGE".equals(authority.getAuthority()));
+        if (!canManageUsers) {
+            throw new AccessDeniedException("User-management permission required");
+        }
     }
 }

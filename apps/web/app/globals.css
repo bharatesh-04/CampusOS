@@ -573,7 +573,8 @@ h1 {
   font-weight: 700;
 }
 
-.auth-card input {
+.auth-card input,
+.auth-card select {
   height: 44px;
   border: 1px solid #cbd5e1;
   border-radius: 9px;
@@ -582,14 +583,76 @@ h1 {
   outline: none;
 }
 
-.auth-card input:focus {
+.auth-card input:focus,
+.auth-card select:focus {
   border-color: #6366f1;
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+
+.auth-switch {
+  margin: 20px 0 0;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.auth-switch a {
+  color: #4f46e5;
+  font-weight: 700;
+}
+
+.auth-message {
+  margin: 0 0 20px;
+  color: #475569;
+  line-height: 1.6;
+}
+
+.auth-link-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
 }
 
 .auth-submit {
   width: 100%;
   margin-top: 4px;
+}
+
+.signup-requests-panel {
+  margin-bottom: 20px;
+}
+
+.signup-request-list {
+  display: grid;
+}
+
+.signup-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #f1f5f9;
+  padding: 14px 0;
+}
+
+.signup-request > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.signup-request span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.signup-request-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.signup-request-actions button {
+  white-space: nowrap;
 }
 
 .form-error {
@@ -1471,6 +1534,11 @@ h1 {
 
   .admin-grid {
     grid-template-columns: 1fr;
+  }
+
+  .signup-request {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .table-search {
