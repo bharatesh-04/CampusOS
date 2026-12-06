@@ -1,0 +1,12 @@
+.git/
+.idea/
+.vscode/
+node_modules/
+.pnpm-store/
+.next/
+dist/
+target/
+coverage/
+.env
+.env.local
+*.log

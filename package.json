@@ -1,0 +1,12 @@
+{
+  "name": "campusos",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev": "pnpm --filter @campusos/web dev",
+    "build": "pnpm --filter @campusos/web build",
+    "lint": "pnpm --filter @campusos/web lint",
+    "test": "pnpm --filter @campusos/web test"
+  }
+}

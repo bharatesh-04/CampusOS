@@ -1,0 +1,74 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: campusos-api
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_SIZE:25MB}
+      max-request-size: ${MAX_UPLOAD_REQUEST_SIZE:25MB}
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/campusos}
+    username: ${DB_USER:campusos}
+    password: ${DB_PASSWORD:campusos}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      minimum-idle: ${DB_MIN_IDLE:2}
+      connection-timeout: 30000
+      keepalive-time: 300000
+      max-lifetime: 1200000
+    data-source-properties:
+      prepareThreshold: ${PG_PREPARE_THRESHOLD:0}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    url: ${DIRECT_URL:${DATABASE_URL:jdbc:postgresql://localhost:5432/campusos}}
+    user: ${DB_USER:campusos}
+    password: ${DB_PASSWORD:campusos}
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: ${OTEL_SAMPLING_PROBABILITY:0.1}
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui
+
+campusos:
+  storage:
+    endpoint: ${S3_ENDPOINT:}
+    region: ${S3_REGION:us-east-1}
+    bucket: ${S3_BUCKET:}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
+    signed-url-minutes: ${S3_SIGNED_URL_MINUTES:15}
+  webhooks:
+    encryption-key: ${WEBHOOK_ENCRYPTION_KEY:development-only-webhook-key-change-me}
+  security:
+    jwt-secret: ${JWT_SECRET:development-only-secret-change-before-production-32bytes}
+    access-token-minutes: ${ACCESS_TOKEN_MINUTES:15}
+    refresh-token-days: ${REFRESH_TOKEN_DAYS:30}
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}

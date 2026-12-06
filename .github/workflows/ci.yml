@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Test backend
+        working-directory: apps/api
+        run: mvn -B -ntp test
+      - name: Build backend image
+        run: docker build -t campusos-api apps/api
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @campusos/web lint
+      - run: pnpm --filter @campusos/web test
+      - run: pnpm --filter @campusos/web build
+      - name: Install Playwright Chromium
+        run: pnpm --filter @campusos/web exec playwright install --with-deps chromium
+      - name: Run critical frontend E2E
+        run: pnpm --filter @campusos/web test:e2e
