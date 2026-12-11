@@ -27,8 +27,9 @@ public class AuditController {
         @RequestParam(defaultValue = "50") int limit
     ) {
         TenantContext.set(principal.tenantId());
-        jdbcTemplate.update(
+        jdbcTemplate.queryForObject(
             "SELECT set_config('campusos.tenant_id', ?, true)",
+            String.class,
             principal.tenantId().toString()
         );
         int boundedLimit = Math.min(Math.max(limit, 1), 200);

@@ -19,8 +19,9 @@ public class TenantJdbc {
 
     public void setContext(UUID tenantId) {
         TenantContext.set(tenantId);
-        jdbcTemplate.update(
+        jdbcTemplate.queryForObject(
             "SELECT set_config('campusos.tenant_id', ?, true)",
+            String.class,
             tenantId.toString()
         );
     }

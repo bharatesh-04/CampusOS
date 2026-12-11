@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { ApiError, api } from "../../lib/api";
 import type { SignupRole } from "../../lib/api";
 
-const signupRoles: SignupRole[] = ["STUDENT", "FACULTY", "STAFF", "GUARDIAN", "ALUMNI"];
+const signupRoles: SignupRole[] = ["STUDENT", "FACULTY", "STAFF", "GUARDIAN", "ALUMNI", "ADMIN"];
 
 function isSignupRole(value: string): value is SignupRole {
   return signupRoles.some((role) => role === value);
@@ -14,11 +14,21 @@ function isSignupRole(value: string): value is SignupRole {
 export default function SignupPage() {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [submittedMessage, setSubmittedMessage] = useState("");
   const mutation = useMutation({
     mutationFn: api.signup,
-    onSuccess: () => setSubmitted(true),
+    onSuccess: (response) => {
+      setSubmittedMessage(response.message);
+      setSubmitted(true);
+    },
     onError: (reason) => {
-      setError(reason instanceof ApiError ? reason.message : "Unable to submit signup request");
+      setError(
+        reason instanceof ApiError
+          ? reason.message
+          : reason instanceof TypeError
+            ? "Could not reach the CampusOS API. Check that the API is running and accessible, then try again."
+            : "Unable to submit signup request"
+      );
     },
   });
 
@@ -56,11 +66,9 @@ export default function SignupPage() {
       <section className="auth-card">
         {submitted ? (
           <div>
-            <p className="eyebrow">Request submitted</p>
+            <p className="eyebrow">Signup complete</p>
             <h2>Thanks for signing up</h2>
-            <p className="auth-message">
-              Your account request is awaiting administrator approval. You can sign in once it has been approved.
-            </p>
+            <p className="auth-message">{submittedMessage}</p>
             <a className="button button-primary auth-submit auth-link-button" href="/login">
               Back to sign in
             </a>
@@ -87,13 +95,17 @@ export default function SignupPage() {
               <label>
                 I am a
                 <select name="role" required defaultValue="STUDENT">
-                  <option value="STUDENT">Student</option>
+                  <option value="STUDENT">Student (approval required)</option>
                   <option value="FACULTY">Faculty</option>
                   <option value="STAFF">Staff</option>
                   <option value="GUARDIAN">Guardian</option>
                   <option value="ALUMNI">Alumni</option>
+                  <option value="ADMIN">Admin (requires approval)</option>
                 </select>
               </label>
+              <p className="auth-hint">
+                You can sign in immediately after creating an account. Admin accounts require approval, and campus administrators control account permissions.
+              </p>
               <label>
                 Password
                 <input name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />
@@ -104,7 +116,7 @@ export default function SignupPage() {
               </label>
               {error && <p className="form-error" role="alert">{error}</p>}
               <button className="button button-primary auth-submit" type="submit" disabled={mutation.isPending}>
-                {mutation.isPending ? "Submitting…" : "Request an account"}
+                {mutation.isPending ? "Submitting…" : "Create account"}
               </button>
             </form>
             <p className="auth-switch">

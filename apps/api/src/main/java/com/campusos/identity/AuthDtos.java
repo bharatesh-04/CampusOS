@@ -29,7 +29,8 @@ public final class AuthDtos {
         FACULTY,
         STAFF,
         GUARDIAN,
-        ALUMNI
+        ALUMNI,
+        ADMIN
     }
 
     public record SignupResponse(String message) {}

@@ -21,14 +21,19 @@ Argon2/BCrypt password hash and assign the `SUPER_ADMIN` role inside the tenant.
 Rotate `JWT_SECRET`, webhook encryption keys, database credentials, and S3 credentials
 after bootstrap if they may have been exposed.
 
-## Signup approval
+## Signup approval and roles
 
-Public signup creates an `INVITED` account and a tenant-scoped pending request. A
-reviewer with `IDENTITY.USERS.MANAGE` can approve or reject requests from the
-Administration page. Approval activates the account and assigns a
-`SELF_REGISTERED_<ROLE>` role with no permissions by default; grant only the
-permissions appropriate to that role after reviewing the institution's policy.
-Public signup does not offer administrator roles.
+Student and Admin signups create an `INVITED` account and tenant-scoped pending
+request. Other self-service roles are activated immediately with no permissions
+by default. A reviewer with `IDENTITY.USERS.MANAGE` can approve or reject pending
+requests from the Administration page. Approved Admin requests receive tenant
+permissions but not `PLATFORM.TENANTS.MANAGE`. Configure only the permissions
+appropriate to each non-admin role after reviewing institutional policy.
+
+Campus API routes require a signed-in account. Signup approval requests remain
+restricted to users with `IDENTITY.USERS.MANAGE`. Bootstrap the first trusted
+administrator through a controlled operational process; do not share or commit
+administrator passwords.
 
 ## Cost controls
 

@@ -18,7 +18,7 @@ public class ETagFilter extends OncePerRequestFilter {
         HttpServletResponse response,
         FilterChain filterChain
     ) throws ServletException, IOException {
-        if ("GET".equalsIgnore(request.getMethod())
+        if ("GET".equalsIgnoreCase(request.getMethod())
             && request.getRequestURI().startsWith("/api/v1/")) {
             response.setHeader("Cache-Control", "private, max-age=30");
         }

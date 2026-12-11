@@ -19,7 +19,7 @@ export type LoginRequest = {
   password: string;
 };
 
-export type SignupRole = "STUDENT" | "FACULTY" | "STAFF" | "GUARDIAN" | "ALUMNI";
+export type SignupRole = "STUDENT" | "FACULTY" | "STAFF" | "GUARDIAN" | "ALUMNI" | "ADMIN";
 
 export type SignupRequest = LoginRequest & {
   displayName: string;

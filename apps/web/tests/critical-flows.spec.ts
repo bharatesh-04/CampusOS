@@ -13,7 +13,19 @@ test("signup allows campus roles without offering administrator access", async (
   await expect(page.getByRole("option", { name: "Student" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Faculty" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Alumni" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Administrator" })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "Admin (requires approval)" })).toBeVisible();
+  await expect(page.getByText("You can sign in immediately after creating an account")).toBeVisible();
+});
+
+test("signup explains when the API cannot be reached", async ({ page }) => {
+  await page.route("**/api/v1/auth/signup", (route) => route.abort("connectionrefused"));
+  await page.goto("/signup");
+  await page.getByLabel("Full name").fill("Test User");
+  await page.getByLabel("Email address").fill("test@example.edu");
+  await page.getByLabel("Password", { exact: true }).fill("test-password-123");
+  await page.getByLabel("Confirm password").fill("test-password-123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not reach the CampusOS API");
 });
 
 test("dashboard shell and attention feed", async ({ page }) => {

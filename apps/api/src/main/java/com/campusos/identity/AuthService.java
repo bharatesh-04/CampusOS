@@ -38,7 +38,7 @@ public class AuthService {
     }
 
     @Transactional
-    public void signup(SignupRequest request) {
+    public boolean signup(SignupRequest request) {
         UUID tenantId = jdbcTemplate.queryForObject(
             "SELECT id FROM tenants WHERE code = ? AND deleted_at IS NULL AND status = 'ACTIVE'",
             UUID.class,
@@ -47,26 +47,44 @@ public class AuthService {
         setTenantContext(tenantId);
 
         UUID userId = UUID.randomUUID();
+        boolean requiresApproval = request.role() == AuthDtos.SignupRole.ADMIN;
         jdbcTemplate.update(
             """
             INSERT INTO users (id, tenant_id, email, display_name, password_hash, status)
-            VALUES (?, ?, ?, ?, ?, 'INVITED')
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             userId,
             tenantId,
             request.email().trim().toLowerCase(Locale.ROOT),
             request.displayName().trim(),
-            passwordEncoder.encode(request.password())
+            passwordEncoder.encode(request.password()),
+            requiresApproval ? "INVITED" : "ACTIVE"
         );
         jdbcTemplate.update(
             """
-            INSERT INTO signup_requests (tenant_id, user_id, requested_role)
-            VALUES (?, ?, ?)
+            INSERT INTO signup_requests (tenant_id, user_id, requested_role, status, reviewed_at)
+            VALUES (?, ?, ?, ?, CASE WHEN ? THEN NULL ELSE now() END)
             """,
             tenantId,
             userId,
-            request.role().name()
+            request.role().name(),
+            requiresApproval ? "PENDING" : "AUTO_APPROVED",
+            requiresApproval
         );
+        if (!requiresApproval) {
+            UUID roleId = ensureSignupRole(tenantId, request.role().name());
+            jdbcTemplate.update(
+                """
+                INSERT INTO role_assignments (tenant_id, user_id, role_id)
+                VALUES (?, ?, ?)
+                ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING
+                """,
+                tenantId,
+                userId,
+                roleId
+            );
+        }
+        return requiresApproval;
     }
 
     @Transactional(readOnly = true)
@@ -95,25 +113,7 @@ public class AuthService {
     public void approveSignup(UUID tenantId, UUID reviewerId, UUID requestId) {
         setTenantContext(tenantId);
         SignupReviewRow signup = loadPendingSignup(tenantId, requestId);
-        String roleCode = "SELF_REGISTERED_" + signup.requestedRole();
-        String roleName = "Self-registered " + signup.requestedRole().toLowerCase(Locale.ROOT);
-        jdbcTemplate.update(
-            """
-            INSERT INTO roles (tenant_id, code, name, description)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT (tenant_id, code) DO NOTHING
-            """,
-            tenantId,
-            roleCode,
-            roleName,
-            "Role used for approved self-service signup requests"
-        );
-        UUID roleId = jdbcTemplate.queryForObject(
-            "SELECT id FROM roles WHERE tenant_id = ? AND code = ? AND deleted_at IS NULL",
-            UUID.class,
-            tenantId,
-            roleCode
-        );
+        UUID roleId = ensureSignupRole(tenantId, signup.requestedRole());
         jdbcTemplate.update(
             """
             INSERT INTO role_assignments (tenant_id, user_id, role_id, assigned_by)
@@ -125,6 +125,18 @@ public class AuthService {
             roleId,
             reviewerId
         );
+        if ("ADMIN".equals(signup.requestedRole())) {
+            jdbcTemplate.update(
+                """
+                INSERT INTO role_permissions (tenant_id, role_id, permission_code)
+                SELECT ?, ?, code FROM permissions
+                WHERE code <> 'PLATFORM.TENANTS.MANAGE'
+                ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING
+                """,
+                tenantId,
+                roleId
+            );
+        }
         int activated = jdbcTemplate.update(
             "UPDATE users SET status = 'ACTIVE', updated_at = now() "
                 + "WHERE tenant_id = ? AND id = ? AND status = 'INVITED'",
@@ -193,6 +205,30 @@ public class AuthService {
                 "Signup request is not pending or does not exist"
             );
         }
+    }
+
+    private UUID ensureSignupRole(UUID tenantId, String requestedRole) {
+        String roleCode = "SELF_REGISTERED_" + requestedRole;
+        String roleName = "ADMIN".equals(requestedRole)
+            ? "Campus Administrator"
+            : "Self-registered " + requestedRole.toLowerCase(Locale.ROOT);
+        jdbcTemplate.update(
+            """
+            INSERT INTO roles (tenant_id, code, name, description)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (tenant_id, code) DO NOTHING
+            """,
+            tenantId,
+            roleCode,
+            roleName,
+            "Role used for approved or self-service signup accounts"
+        );
+        return jdbcTemplate.queryForObject(
+            "SELECT id FROM roles WHERE tenant_id = ? AND code = ? AND deleted_at IS NULL",
+            UUID.class,
+            tenantId,
+            roleCode
+        );
     }
 
     @Transactional
@@ -508,8 +544,9 @@ public class AuthService {
 
     private void setTenantContext(UUID tenantId) {
         TenantContext.set(tenantId);
-        jdbcTemplate.update(
+        jdbcTemplate.queryForObject(
             "SELECT set_config('campusos.tenant_id', ?, true)",
+            String.class,
             tenantId.toString()
         );
     }

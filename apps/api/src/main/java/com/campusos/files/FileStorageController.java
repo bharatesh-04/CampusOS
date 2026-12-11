@@ -86,7 +86,7 @@ public class FileStorageController {
         }
         if (file.getSize() > 25 * 1024 * 1024) {
             throw new ResponseStatusException(
-                HttpStatus.CONTENT_TOO_LARGE, "File exceeds 25 MB");
+                HttpStatus.PAYLOAD_TOO_LARGE, "File exceeds 25 MB");
         }
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType)) {

@@ -20,7 +20,7 @@ CREATE TABLE roles (
 );
 
 CREATE TABLE permissions (
-    id uuid PRIMARY KEY DEFAULT campusos.uuid_v7(),
+    id uuid NOT NULL UNIQUE DEFAULT campusos.uuid_v7(),
     code varchar(128) PRIMARY KEY,
     name varchar(160) NOT NULL,
     description varchar(500)

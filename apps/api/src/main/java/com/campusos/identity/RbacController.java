@@ -98,8 +98,9 @@ public class RbacController {
 
     private void setTenantContext(UUID tenantId) {
         TenantContext.set(tenantId);
-        jdbcTemplate.update(
+        jdbcTemplate.queryForObject(
             "SELECT set_config('campusos.tenant_id', ?, true)",
+            String.class,
             tenantId.toString()
         );
     }

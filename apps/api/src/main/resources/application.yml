@@ -30,6 +30,7 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    default-schema: public
     url: ${DIRECT_URL:${DATABASE_URL:jdbc:postgresql://localhost:5432/campusos}}
     user: ${DB_USER:campusos}
     password: ${DB_PASSWORD:campusos}

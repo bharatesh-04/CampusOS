@@ -8,6 +8,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -75,9 +76,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             }
                         }
                         connection.rollback();
-                    } catch (java.sql.SQLException exception) {
-                        authorities.clear();
                     }
+                } catch (SQLException exception) {
+                    throw new ServletException("Unable to load user permissions", exception);
                 }
                 if (authorities.isEmpty()) {
                     authorities.add(new SimpleGrantedAuthority("ROLE_AUTHENTICATED"));

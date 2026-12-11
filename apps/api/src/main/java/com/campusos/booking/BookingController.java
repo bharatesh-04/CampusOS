@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.sql.Timestamp;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -278,7 +277,7 @@ public class BookingController {
                         request.recurrence().timezone());
                 }
             }
-        } catch (DuplicateKeyException | org.springframework.dao.DataIntegrityViolationException exception) {
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT,
                 "The room is already booked or constrained for one of the requested slots",
@@ -552,7 +551,7 @@ public class BookingController {
         long durationMillis = java.time.Duration.between(
             durationStart, durationEnd).toMillis();
         if (request.recurrence() == null) {
-            return List.of(new Instant[]{durationStart, durationEnd});
+            return java.util.Collections.singletonList(new Instant[]{durationStart, durationEnd});
         }
         ZoneId zone;
         try {
