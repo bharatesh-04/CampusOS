@@ -19,20 +19,12 @@ services:
       - key: SPRING_PROFILES_ACTIVE
         value: production
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: AUTH_COOKIE_SECURE
         value: "true"
-      - key: S3_ENDPOINT
-        sync: false
       - key: S3_REGION
         value: us-east-1
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_ACCESS_KEY
-        sync: false
-      - key: S3_SECRET_KEY
-        sync: false
       - key: WEBHOOK_ENCRYPTION_KEY
-        sync: false
+        generateValue: true
       - key: PG_PREPARE_THRESHOLD
         value: "0"

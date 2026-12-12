@@ -52,13 +52,9 @@ public class AuthController {
 
     @PostMapping("/signup")
     public ResponseEntity<SignupResponse> signup(@Valid @RequestBody SignupRequest request) {
-        boolean requiresApproval = authService.signup(request);
+        authService.signup(request);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
-            .body(new SignupResponse(
-                requiresApproval
-                    ? "Signup submitted. An administrator must approve your account before you can sign in."
-                    : "Your account is active. You can sign in now; a campus administrator manages your role permissions."
-            ));
+            .body(new SignupResponse("Your account is active. You can sign in now."));
     }
 
     @GetMapping("/signup-requests")

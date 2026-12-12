@@ -38,7 +38,14 @@ public class AuthService {
     }
 
     @Transactional
-    public boolean signup(SignupRequest request) {
+    public void signup(SignupRequest request) {
+        if (request.role() == AuthDtos.SignupRole.ADMIN) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Admin accounts must be created by a campus administrator"
+            );
+        }
+
         UUID tenantId = jdbcTemplate.queryForObject(
             "SELECT id FROM tenants WHERE code = ? AND deleted_at IS NULL AND status = 'ACTIVE'",
             UUID.class,
@@ -47,7 +54,6 @@ public class AuthService {
         setTenantContext(tenantId);
 
         UUID userId = UUID.randomUUID();
-        boolean requiresApproval = request.role() == AuthDtos.SignupRole.ADMIN;
         jdbcTemplate.update(
             """
             INSERT INTO users (id, tenant_id, email, display_name, password_hash, status)
@@ -58,7 +64,7 @@ public class AuthService {
             request.email().trim().toLowerCase(Locale.ROOT),
             request.displayName().trim(),
             passwordEncoder.encode(request.password()),
-            requiresApproval ? "INVITED" : "ACTIVE"
+            "ACTIVE"
         );
         jdbcTemplate.update(
             """
@@ -68,23 +74,20 @@ public class AuthService {
             tenantId,
             userId,
             request.role().name(),
-            requiresApproval ? "PENDING" : "AUTO_APPROVED",
-            requiresApproval
+            "AUTO_APPROVED",
+            false
         );
-        if (!requiresApproval) {
-            UUID roleId = ensureSignupRole(tenantId, request.role().name());
-            jdbcTemplate.update(
-                """
-                INSERT INTO role_assignments (tenant_id, user_id, role_id)
-                VALUES (?, ?, ?)
-                ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING
-                """,
-                tenantId,
-                userId,
-                roleId
-            );
-        }
-        return requiresApproval;
+        UUID roleId = ensureSignupRole(tenantId, request.role().name());
+        jdbcTemplate.update(
+            """
+            INSERT INTO role_assignments (tenant_id, user_id, role_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING
+            """,
+            tenantId,
+            userId,
+            roleId
+        );
     }
 
     @Transactional(readOnly = true)

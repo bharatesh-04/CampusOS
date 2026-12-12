@@ -7,14 +7,17 @@ test("login screen validates required fields", async ({ page }) => {
   await expect(page.getByLabel("Institution code")).toBeVisible();
 });
 
-test("signup allows campus roles without offering administrator access", async ({ page }) => {
+test("signup offers self-service campus roles without public admin access", async ({ page }) => {
   await page.goto("/signup");
   await expect(page.getByRole("heading", { name: "Create an account" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Student" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Faculty" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Alumni" })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Admin (requires approval)" })).toBeVisible();
-  await expect(page.getByText("You can sign in immediately after creating an account")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "I am a" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Student", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "Faculty" })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "Staff" })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "Guardian" })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "Alumni" })).toHaveCount(1);
+  await expect(page.getByRole("option", { name: /admin/i })).toHaveCount(0);
+  await expect(page.getByText(/approval required/i)).toHaveCount(0);
 });
 
 test("signup explains when the API cannot be reached", async ({ page }) => {
@@ -25,7 +28,7 @@ test("signup explains when the API cannot be reached", async ({ page }) => {
   await page.getByLabel("Password", { exact: true }).fill("test-password-123");
   await page.getByLabel("Confirm password").fill("test-password-123");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("alert")).toContainText("Could not reach the CampusOS API");
+  await expect(page.locator(".form-error")).toContainText("Could not reach the CampusOS API");
 });
 
 test("dashboard shell and attention feed", async ({ page }) => {

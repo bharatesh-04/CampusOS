@@ -2,6 +2,9 @@
   "name": "campusos",
   "private": true,
   "version": "0.1.0",
+  "engines": {
+    "node": "22.x"
+  },
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "pnpm --filter @campusos/web dev",

@@ -44,7 +44,7 @@ export default function DashboardPage() {
               <h2>Campus activity</h2>
             </div>
           </header>
-          <div className="chart-placeholder" aria-label="Weekly activity chart">
+          <div className="chart-placeholder" role="img" aria-label="Weekly activity chart">
             {[42, 58, 46, 78, 64, 88, 71].map((height, index) => (
               <span key={index} style={{ height: `${height}%` }} />
             ))}

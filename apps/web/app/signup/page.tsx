@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { ApiError, api } from "../../lib/api";
 import type { SignupRole } from "../../lib/api";
 
-const signupRoles: SignupRole[] = ["STUDENT", "FACULTY", "STAFF", "GUARDIAN", "ALUMNI", "ADMIN"];
+const signupRoles: SignupRole[] = ["STUDENT", "FACULTY", "STAFF", "GUARDIAN", "ALUMNI"];
 
 function isSignupRole(value: string): value is SignupRole {
   return signupRoles.some((role) => role === value);
@@ -95,17 +95,13 @@ export default function SignupPage() {
               <label>
                 I am a
                 <select name="role" required defaultValue="STUDENT">
-                  <option value="STUDENT">Student (approval required)</option>
+                  <option value="STUDENT">Student</option>
                   <option value="FACULTY">Faculty</option>
                   <option value="STAFF">Staff</option>
                   <option value="GUARDIAN">Guardian</option>
                   <option value="ALUMNI">Alumni</option>
-                  <option value="ADMIN">Admin (requires approval)</option>
                 </select>
               </label>
-              <p className="auth-hint">
-                You can sign in immediately after creating an account. Admin accounts require approval, and campus administrators control account permissions.
-              </p>
               <label>
                 Password
                 <input name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" />

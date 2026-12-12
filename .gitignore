@@ -7,6 +7,8 @@ node_modules/
 dist/
 target/
 coverage/
+apps/web/playwright-report/
+apps/web/test-results/
 .env
 .env.local
 *.log
