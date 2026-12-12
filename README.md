@@ -4,7 +4,7 @@ CampusOS is a production-oriented Smart Campus Integrated Management System mono
 
 ## Structure
 
-- `apps/api`: Java 21 / Spring Boot modular monolith
+- `apps/api`: Java 25 / Spring Boot modular monolith
 - `apps/web`: Next.js App Router frontend
 - `packages/api-client`: shared generated-client integration surface
 - `infra`: Docker Compose, Render, and Vercel configuration
