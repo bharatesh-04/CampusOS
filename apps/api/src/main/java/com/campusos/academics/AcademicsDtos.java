@@ -25,6 +25,16 @@ public final class AcademicsDtos {
         String status
     ) {}
 
+    public record DepartmentResponse(UUID id, String code, String name) {}
+
+    public record TermResponse(
+        UUID id,
+        String code,
+        String name,
+        java.time.LocalDate startsOn,
+        java.time.LocalDate endsOn
+    ) {}
+
     public record CourseRequest(
         UUID departmentId,
         @NotBlank String code,

@@ -1,32 +1,59 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Download, MoreHorizontal, Search } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Search } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
+import { ApiError, api } from "../../lib/api";
+import { useAuthStore } from "../../lib/auth-store";
 
-const demoBooks = [
-  { id: "1", accession: "LIB-001", title: "Introduction to Algorithms", author: "Thomas H. Cormen", category: "Computer Science", copies: 8, status: "AVAILABLE" },
-  { id: "2", accession: "LIB-002", title: "Clean Code", author: "Robert C. Martin", category: "Software Engineering", copies: 3, status: "AVAILABLE" },
-  { id: "3", accession: "LIB-003", title: "Engineering Mechanics", author: "R. C. Hibbeler", category: "Engineering", copies: 0, status: "ISSUE_ONLY" },
-  { id: "4", accession: "LIB-004", title: "A Brief History of Time", author: "Stephen Hawking", category: "Physics", copies: 5, status: "AVAILABLE" },
-];
+const EMPTY_BOOKS: Awaited<ReturnType<typeof api.libraryBooks>>["items"] = [];
+
+function message(error: unknown) {
+  return error instanceof ApiError ? error.message : "The book could not be saved.";
+}
+
+function csvCell(value: string | number) {
+  return `"${String(value).replaceAll('"', '""')}"`;
+}
 
 export default function LibraryPage() {
+  const session = useAuthStore((state) => state.session);
+  const tenantId = session?.tenantId ?? "";
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const books = useMemo(
-    () => demoBooks.filter((book) =>
-      `${book.title} ${book.author} ${book.accession} ${book.category}`
-        .toLowerCase()
-        .includes(search.toLowerCase())),
-    [search]
-  );
+  const [formError, setFormError] = useState("");
+  const booksQuery = useQuery({
+    queryKey: ["library-books", tenantId, search],
+    queryFn: () => api.libraryBooks(tenantId, 0, 100, search),
+    enabled: Boolean(tenantId),
+  });
+  const books = booksQuery.data?.items ?? EMPTY_BOOKS;
+  const inventory = useMemo(() => ({
+    copies: books.reduce((total, book) => total + book.totalCopies, 0),
+    available: books.reduce((total, book) => total + book.availableCopies, 0),
+    categories: new Set(books.map((book) => book.category).filter(Boolean)).size,
+  }), [books]);
+  const createBook = useMutation({
+    mutationFn: api.createLibraryBook,
+    onSuccess: async (book) => {
+      await queryClient.invalidateQueries({ queryKey: ["library-books", tenantId] });
+      setDialogOpen(false);
+      setNotice(`${book.title} was added to the library inventory.`);
+    },
+    onError: (error) => setFormError(message(error)),
+  });
 
   function exportBooks() {
-    const csv = ["accession,title,author,category,copies,status", ...books.map((book) =>
-      [book.accession, book.title, book.author, book.category, book.copies, book.status].join(",")
-    )].join("\n");
+    const csv = [
+      ["accession", "title", "author", "category", "total_copies", "available_copies", "status"].map(csvCell).join(","),
+      ...books.map((book) => [
+        book.accessionNumber, book.title, book.author, book.category ?? "",
+        book.totalCopies, book.availableCopies, book.status,
+      ].map(csvCell).join(",")),
+    ].join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const link = document.createElement("a");
     link.href = url;
@@ -35,52 +62,93 @@ export default function LibraryPage() {
     URL.revokeObjectURL(url);
   }
 
+  function submitBook(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const copies = Number(form.get("copies"));
+    createBook.mutate({
+      accessionNumber: String(form.get("accessionNumber") ?? "").trim(),
+      title: String(form.get("title") ?? "").trim(),
+      author: String(form.get("author") ?? "").trim(),
+      isbn: String(form.get("isbn") ?? "").trim() || null,
+      category: String(form.get("category") ?? "").trim() || null,
+      shelfLocation: String(form.get("shelfLocation") ?? "").trim() || null,
+      totalCopies: copies,
+      availableCopies: copies,
+      status: "AVAILABLE",
+    });
+  }
+
   return (
     <AppShell>
       <div className="page-heading">
         <div><p className="eyebrow">Campus resources</p><h1>Library</h1></div>
-        <button className="button button-primary" type="button" onClick={() => setDialogOpen(true)}>Add book</button>
+        <button className="button button-primary" type="button" onClick={() => {
+          setFormError("");
+          setNotice("");
+          setDialogOpen(true);
+        }} disabled={!tenantId}>Add book</button>
       </div>
+      {notice && <div className="inline-toast" role="status">{notice}</div>}
+      {!tenantId && <p className="form-error" role="status">Sign in to manage library inventory.</p>}
+      {booksQuery.error && <p className="form-error" role="alert">{message(booksQuery.error)}</p>}
       <section className="kpi-grid">
-        <article className="kpi-card"><span>Total titles</span><strong>1,248</strong><small>Across 18 categories</small></article>
-        <article className="kpi-card"><span>Available copies</span><strong>3,486</strong><small>Ready to issue</small></article>
-        <article className="kpi-card"><span>Books issued</span><strong>624</strong><small>32 due this week</small></article>
-        <article className="kpi-card"><span>Overdue</span><strong>17</strong><small>Follow-up required</small></article>
+        <article className="kpi-card"><span>Matching titles</span><strong>{booksQuery.data?.total ?? "—"}</strong><small>Based on current search</small></article>
+        <article className="kpi-card"><span>Total copies</span><strong>{inventory.copies}</strong><small>In the loaded inventory results</small></article>
+        <article className="kpi-card"><span>Available copies</span><strong>{inventory.available}</strong><small>In the loaded inventory results</small></article>
+        <article className="kpi-card"><span>Categories</span><strong>{inventory.categories}</strong><small>In the loaded inventory results</small></article>
       </section>
       <section className="data-panel" style={{ marginTop: 16 }}>
         <div className="table-toolbar">
-          <label className="table-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search books…" /></label>
-          <button className="button button-secondary" type="button" onClick={exportBooks}><Download size={16} /> Export</button>
+          <label className="table-search">
+            <Search size={16} />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search books…" />
+          </label>
+          <button className="button button-secondary" type="button" onClick={exportBooks} disabled={books.length === 0}>
+            <Download size={16} /> Export results
+          </button>
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Accession</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th>Accession</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th>Available</th><th>Status</th></tr></thead>
             <tbody>
               {books.map((book) => (
                 <tr key={book.id}>
-                  <td><strong>{book.accession}</strong></td>
-                  <td>{book.title}</td><td>{book.author}</td><td>{book.category}</td>
-                  <td>{book.copies}</td>
-                  <td><span className={`status-badge ${book.copies === 0 ? "leave" : ""}`}>{book.status}</span></td>
-                  <td><button className="icon-button" type="button" aria-label={`Actions for ${book.title}`} onClick={() => setNotice(`Actions opened for ${book.title}.`)}><MoreHorizontal size={16} /></button></td>
+                  <td><strong>{book.accessionNumber}</strong></td>
+                  <td>{book.title}</td>
+                  <td>{book.author}</td>
+                  <td>{book.category || "—"}</td>
+                  <td>{book.totalCopies}</td>
+                  <td>{book.availableCopies}</td>
+                  <td><span className={`status-badge ${book.availableCopies === 0 ? "leave" : ""}`}>{book.status}</span></td>
                 </tr>
               ))}
+              {!booksQuery.isLoading && books.length === 0 && <tr><td colSpan={7}>No books match this search.</td></tr>}
             </tbody>
           </table>
         </div>
-        <footer className="table-footer"><span>{books.length} titles shown</span></footer>
+        <footer className="table-footer">
+          <span>{booksQuery.isLoading ? "Loading library inventory…" : `${books.length} shown of ${booksQuery.data?.total ?? 0} matching books`}</span>
+        </footer>
       </section>
-      {notice && <div className="inline-toast" role="status">{notice}</div>}
       {dialogOpen && (
-        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialogOpen(false); }}>
-          <form className="action-dialog" onSubmit={(event) => { event.preventDefault(); setDialogOpen(false); setNotice("Book draft created."); }}>
+        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !createBook.isPending) setDialogOpen(false);
+        }}>
+          <form className="action-dialog" onSubmit={submitBook}>
             <h2>Add book</h2>
-            <label>Title<input name="title" required placeholder="Book title" /></label>
-            <label>Author<input name="author" required placeholder="Author name" /></label>
-            <label>Accession number<input name="accession" required placeholder="LIB-005" /></label>
-            <label>Category<select><option>Computer Science</option><option>Engineering</option><option>Physics</option><option>Commerce</option></select></label>
+            <label>Title<input name="title" required maxLength={300} /></label>
+            <label>Author<input name="author" required maxLength={200} /></label>
+            <label>Accession number<input name="accessionNumber" required maxLength={64} /></label>
+            <label>Category<input name="category" maxLength={100} /></label>
+            <label>ISBN<input name="isbn" maxLength={32} /></label>
+            <label>Shelf location<input name="shelfLocation" maxLength={100} /></label>
             <label>Copies<input name="copies" type="number" min="1" defaultValue="1" required /></label>
-            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setDialogOpen(false)}>Cancel</button><button className="button button-primary" type="submit">Create book</button></div>
+            {formError && <p className="form-error" role="alert">{formError}</p>}
+            <div className="dialog-actions">
+              <button className="button button-secondary" type="button" onClick={() => setDialogOpen(false)} disabled={createBook.isPending}>Cancel</button>
+              <button className="button button-primary" type="submit" disabled={createBook.isPending}>{createBook.isPending ? "Saving…" : "Create book"}</button>
+            </div>
           </form>
         </div>
       )}

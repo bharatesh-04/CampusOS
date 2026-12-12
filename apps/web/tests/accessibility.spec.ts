@@ -9,6 +9,10 @@ const routes = [
   "/students",
   "/students/1",
   "/timetable",
+  "/facilities",
+  "/library",
+  "/people",
+  "/bus",
   "/admin",
 ];
 

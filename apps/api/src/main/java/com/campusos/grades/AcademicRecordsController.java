@@ -362,18 +362,18 @@ public class AcademicRecordsController {
                     INSERT INTO timetable_slots
                         (id, tenant_id, term_id, section_id, room_id, faculty_id,
                          starts_at, ends_at, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT')
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
                     """,
                     id, principal.tenantId(), request.termId(), sectionId,
                     roomId, facultyId, Timestamp.from(start.toInstant()),
                     Timestamp.from(end.toInstant()));
                 generated.add(new AcademicRecordsDtos.TimetableResponse(
                     id, request.termId(), sectionId, roomId, facultyId,
-                    start.toInstant(), end.toInstant(), "DRAFT", null));
+                    start.toInstant(), end.toInstant(), "PUBLISHED", null));
             } catch (org.springframework.dao.DataIntegrityViolationException exception) {
                 generated.add(new AcademicRecordsDtos.TimetableResponse(
                     null, request.termId(), sectionId, roomId, facultyId,
-                    start.toInstant(), end.toInstant(), "DRAFT",
+                    start.toInstant(), end.toInstant(), "CONFLICT",
                     "Room, faculty or section conflict"));
             }
         }
@@ -397,7 +397,7 @@ public class AcademicRecordsController {
             INSERT INTO timetable_slots
                 (id, tenant_id, term_id, section_id, room_id, faculty_id,
                  starts_at, ends_at, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT')
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
             """,
             id, principal.tenantId(), request.termId(), request.sectionId(),
             request.roomId(), request.facultyId(), Timestamp.from(request.startsAt()),
@@ -405,7 +405,7 @@ public class AcademicRecordsController {
         return new AcademicRecordsDtos.TimetableResponse(
             id, request.termId(), request.sectionId(), request.roomId(),
             request.facultyId(), request.startsAt(), request.endsAt(),
-            "DRAFT", null);
+            "PUBLISHED", null);
     }
 
     @GetMapping("/timetable")

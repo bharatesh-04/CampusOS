@@ -1,63 +1,102 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "../../../components/app-shell";
+import { ApiError, api } from "../../../lib/api";
+import { useAuthStore } from "../../../lib/auth-store";
 
-const attendance = [
-  { course: "Data Structures", present: 28, total: 30 },
-  { course: "Database Systems", present: 25, total: 30 },
-  { course: "Operating Systems", present: 22, total: 30 },
-];
-
-const grades = [
-  { course: "Data Structures", assessment: "Midterm", score: "86%", grade: "A" },
-  { course: "Database Systems", assessment: "Project", score: "92%", grade: "A+" },
-  { course: "Operating Systems", assessment: "Quiz", score: "78%", grade: "B+" },
-];
+function message(error: unknown) {
+  return error instanceof ApiError ? error.message : "Unable to load this student record.";
+}
 
 export default function Student360Page({ params }: { params: { id: string } }) {
+  const session = useAuthStore((state) => state.session);
+  const tenantId = session?.tenantId ?? "";
+  const studentQuery = useQuery({
+    queryKey: ["student", tenantId, params.id],
+    queryFn: () => api.student(tenantId, params.id),
+    enabled: Boolean(tenantId && params.id),
+  });
+  const academicQuery = useQuery({
+    queryKey: ["student-academic-summary", tenantId, params.id],
+    queryFn: () => api.studentAcademicSummary(tenantId, params.id),
+    enabled: Boolean(tenantId && params.id),
+  });
+  const programsQuery = useQuery({
+    queryKey: ["programs", tenantId],
+    queryFn: () => api.programs(tenantId),
+    enabled: Boolean(tenantId),
+  });
+  const termsQuery = useQuery({
+    queryKey: ["terms", tenantId],
+    queryFn: () => api.terms(tenantId),
+    enabled: Boolean(tenantId),
+  });
+  const student = studentQuery.data;
+  const academic = academicQuery.data;
+  const programName = programsQuery.data?.items.find((program) => program.id === student?.programId)?.name;
+  const termName = termsQuery.data?.items.find((term) => term.id === student?.admissionTermId)?.name;
+  const attendancePercent = academic && academic.totalSessions > 0
+    ? Math.round((academic.presentCount / academic.totalSessions) * 100)
+    : 0;
+  const error = studentQuery.error || academicQuery.error || programsQuery.error || termsQuery.error;
+
   return (
     <AppShell>
-      <section className="student-360">
-        <aside className="profile-card">
-          <div className="profile-avatar">AR</div>
-          <h1>Ananya Rao</h1>
-          <p>STU000001 · Computer Science</p>
-          <dl>
-            <div><dt>Status</dt><dd><span className="status-badge active">ACTIVE</span></dd></div>
-            <div><dt>Term</dt><dd>Fall 2026</dd></div>
-            <div><dt>CGPA</dt><dd>8.74</dd></div>
-            <div><dt>Email</dt><dd>ananya@demo.campusos.local</dd></div>
-          </dl>
-        </aside>
-        <div className="profile-content">
-          <section className="panel">
-            <header><div><p className="panel-eyebrow">Academic record</p><h2>Attendance</h2></div><strong className="metric-pill">83% overall</strong></header>
-            <div className="progress-list">
-              {attendance.map((item) => (
-                <div key={item.course}>
-                  <div><strong>{item.course}</strong><span>{item.present}/{item.total}</span></div>
-                  <div className="progress"><span style={{ width: `${item.present / item.total * 100}%` }} /></div>
+      {!tenantId && <p className="form-error" role="status">Sign in to view student records.</p>}
+      {error && <p className="form-error" role="alert">{message(error)}</p>}
+      {student && (
+        <section className="student-360">
+          <aside className="profile-card">
+            <div className="profile-avatar">{student.displayName.slice(0, 2).toUpperCase()}</div>
+            <h1>{student.displayName}</h1>
+            <p>{student.rollNumber} · {programName ?? "Program"}</p>
+            <dl>
+              <div><dt>Status</dt><dd><span className="status-badge active">{student.admissionStatus}</span></dd></div>
+              <div><dt>Admission term</dt><dd>{termName ?? "—"}</dd></div>
+              <div><dt>GPA</dt><dd>{academic?.gpa == null ? "—" : academic.gpa.toFixed(2)}</dd></div>
+              <div><dt>Email</dt><dd>{student.email}</dd></div>
+            </dl>
+          </aside>
+          <div className="profile-content">
+            <section className="panel">
+              <header>
+                <div><p className="panel-eyebrow">Academic record</p><h2>Attendance</h2></div>
+                <strong className="metric-pill">{academic?.totalSessions ? `${attendancePercent}% overall` : "No attendance data"}</strong>
+              </header>
+              {academic?.totalSessions ? (
+                <div className="progress-list">
+                  <div>
+                    <div><strong>Attendance records</strong><span>{academic.presentCount}/{academic.totalSessions}</span></div>
+                    <div className="progress"><span style={{ width: `${attendancePercent}%` }} /></div>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </section>
-          <section className="panel">
-            <header><div><p className="panel-eyebrow">Fall 2026</p><h2>Recent grades</h2></div></header>
-            <table className="compact-table">
-              <thead><tr><th>Course</th><th>Assessment</th><th>Score</th><th>Grade</th></tr></thead>
-              <tbody>{grades.map((grade) => <tr key={grade.course}><td>{grade.course}</td><td>{grade.assessment}</td><td>{grade.score}</td><td><span className="grade-badge">{grade.grade}</span></td></tr>)}</tbody>
-            </table>
-          </section>
-          <section className="panel timeline-panel">
-            <header><div><p className="panel-eyebrow">Activity</p><h2>Timeline</h2></div></header>
-            <div className="timeline">
-              <div><span /><strong>Database Systems project graded</strong><small>Today, 10:42 AM</small></div>
-              <div><span /><strong>Enrolled in Operating Systems</strong><small>November 28</small></div>
-              <div><span /><strong>Attendance marked present</strong><small>November 27</small></div>
-            </div>
-          </section>
-        </div>
-      </section>
+              ) : <p>No attendance records are available for this student.</p>}
+            </section>
+            <section className="panel">
+              <header><div><p className="panel-eyebrow">Academic record</p><h2>Grades</h2></div></header>
+              <div className="table-scroll">
+                <table className="compact-table">
+                  <thead><tr><th>Assessment ID</th><th>Marks</th><th>Letter grade</th><th>Grade points</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {academic?.grades.map((grade) => (
+                      <tr key={grade.id}>
+                        <td>{grade.assessmentId}</td>
+                        <td>{grade.marks ?? "—"}</td>
+                        <td>{grade.letterGrade ?? "—"}</td>
+                        <td>{grade.gradePoints ?? "—"}</td>
+                        <td>{grade.status}</td>
+                      </tr>
+                    ))}
+                    {!academicQuery.isLoading && academic?.grades.length === 0 && <tr><td colSpan={5}>No grades are available for this student.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </section>
+      )}
+      {!studentQuery.isLoading && !student && !error && tenantId && <p>No student record was found.</p>}
     </AppShell>
   );
 }

@@ -320,7 +320,7 @@ public class PeopleController {
         List<PeopleDtos.FacultyResponse> items = tenantJdbc.jdbc().query(
             """
             SELECT f.id, f.user_id, f.department_id, f.employee_number,
-                   f.designation, f.workload_limit
+                   f.designation, f.workload_limit, u.email, u.display_name
             FROM faculty f
             JOIN users u ON u.id = f.user_id
             WHERE f.tenant_id = ? AND f.deleted_at IS NULL
@@ -331,7 +331,8 @@ public class PeopleController {
                 rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
                 rs.getObject("department_id", UUID.class),
                 rs.getString("employee_number"), rs.getString("designation"),
-                rs.getBigDecimal("workload_limit")
+                rs.getBigDecimal("workload_limit"), rs.getString("email"),
+                rs.getString("display_name")
             ),
             principal.tenantId(), search, pattern, pattern, boundedSize, offset
         );
@@ -369,7 +370,7 @@ public class PeopleController {
             facultyId, userId, request.departmentId(), request.employeeNumber(),
             request.designation(),
             request.workloadLimit() == null ? java.math.BigDecimal.valueOf(18)
-                : request.workloadLimit());
+                : request.workloadLimit(), request.email(), request.displayName());
     }
 
     @PutMapping("/faculty/{id}")
@@ -400,7 +401,7 @@ public class PeopleController {
             id, userId, request.departmentId(), request.employeeNumber(),
             request.designation(),
             request.workloadLimit() == null ? java.math.BigDecimal.valueOf(18)
-                : request.workloadLimit());
+                : request.workloadLimit(), request.email(), request.displayName());
     }
 
     @DeleteMapping("/faculty/{id}")
@@ -429,14 +430,17 @@ public class PeopleController {
         int offset = Math.max(page, 0) * boundedSize;
         List<PeopleDtos.StaffResponse> items = tenantJdbc.jdbc().query(
             """
-            SELECT id, user_id, department_id, employee_number, role_title
-            FROM staff WHERE tenant_id = ? AND deleted_at IS NULL
+            SELECT s.id, s.user_id, s.department_id, s.employee_number,
+                   s.role_title, u.email, u.display_name
+            FROM staff s JOIN users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
+            WHERE s.tenant_id = ? AND s.deleted_at IS NULL
             ORDER BY employee_number LIMIT ? OFFSET ?
             """,
             (rs, row) -> new PeopleDtos.StaffResponse(
                 rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
                 rs.getObject("department_id", UUID.class),
-                rs.getString("employee_number"), rs.getString("role_title")),
+                rs.getString("employee_number"), rs.getString("role_title"),
+                rs.getString("email"), rs.getString("display_name")),
             principal.tenantId(), boundedSize, offset);
         long total = tenantJdbc.jdbc().queryForObject(
             "SELECT count(*) FROM staff WHERE tenant_id = ? AND deleted_at IS NULL",
@@ -467,7 +471,8 @@ public class PeopleController {
             request.employeeNumber(), request.roleTitle());
         return new PeopleDtos.StaffResponse(
             staffId, userId, request.departmentId(),
-            request.employeeNumber(), request.roleTitle());
+            request.employeeNumber(), request.roleTitle(),
+            request.email(), request.displayName());
     }
 
     @PutMapping("/staff/{id}")
@@ -495,7 +500,8 @@ public class PeopleController {
             id, principal.tenantId());
         return new PeopleDtos.StaffResponse(
             id, userId, request.departmentId(),
-            request.employeeNumber(), request.roleTitle());
+            request.employeeNumber(), request.roleTitle(),
+            request.email(), request.displayName());
     }
 
     @DeleteMapping("/staff/{id}")

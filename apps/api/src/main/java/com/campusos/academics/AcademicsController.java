@@ -30,6 +30,61 @@ public class AcademicsController {
         this.tenantJdbc = tenantJdbc;
     }
 
+    @GetMapping("/departments")
+    @Transactional(readOnly = true)
+    public PageResponse<AcademicsDtos.DepartmentResponse> departments(
+        @AuthenticationPrincipal UserPrincipal principal,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "100") int size
+    ) {
+        tenantJdbc.setContext(principal.tenantId());
+        int boundedSize = Math.min(Math.max(size, 1), 100);
+        int offset = Math.max(page, 0) * boundedSize;
+        List<AcademicsDtos.DepartmentResponse> items = tenantJdbc.jdbc().query(
+            """
+            SELECT id, code, name FROM departments
+            WHERE tenant_id = ? AND deleted_at IS NULL
+            ORDER BY code LIMIT ? OFFSET ?
+            """,
+            (rs, row) -> new AcademicsDtos.DepartmentResponse(
+                rs.getObject("id", UUID.class), rs.getString("code"),
+                rs.getString("name")),
+            principal.tenantId(), boundedSize, offset);
+        long total = tenantJdbc.jdbc().queryForObject(
+            "SELECT count(*) FROM departments WHERE tenant_id = ? AND deleted_at IS NULL",
+            Long.class, principal.tenantId());
+        return new PageResponse<>(items, page, boundedSize, total,
+            (int) ((total + boundedSize - 1) / boundedSize));
+    }
+
+    @GetMapping("/terms")
+    @Transactional(readOnly = true)
+    public PageResponse<AcademicsDtos.TermResponse> terms(
+        @AuthenticationPrincipal UserPrincipal principal,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "100") int size
+    ) {
+        tenantJdbc.setContext(principal.tenantId());
+        int boundedSize = Math.min(Math.max(size, 1), 100);
+        int offset = Math.max(page, 0) * boundedSize;
+        List<AcademicsDtos.TermResponse> items = tenantJdbc.jdbc().query(
+            """
+            SELECT id, code, name, starts_on, ends_on FROM terms
+            WHERE tenant_id = ? AND deleted_at IS NULL
+            ORDER BY starts_on DESC LIMIT ? OFFSET ?
+            """,
+            (rs, row) -> new AcademicsDtos.TermResponse(
+                rs.getObject("id", UUID.class), rs.getString("code"),
+                rs.getString("name"), rs.getDate("starts_on").toLocalDate(),
+                rs.getDate("ends_on").toLocalDate()),
+            principal.tenantId(), boundedSize, offset);
+        long total = tenantJdbc.jdbc().queryForObject(
+            "SELECT count(*) FROM terms WHERE tenant_id = ? AND deleted_at IS NULL",
+            Long.class, principal.tenantId());
+        return new PageResponse<>(items, page, boundedSize, total,
+            (int) ((total + boundedSize - 1) / boundedSize));
+    }
+
     @GetMapping("/programs")
     @Transactional(readOnly = true)
     public PageResponse<AcademicsDtos.ProgramResponse> programs(

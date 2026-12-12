@@ -182,6 +182,22 @@ public class BookingController {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "endsAt must be after startsAt");
         }
+        if (!request.startsAt().isAfter(Instant.now())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "startsAt must be in the future");
+        }
+        Boolean roomIsActive = tenantJdbc.jdbc().queryForObject(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM rooms
+                WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'
+                  AND deleted_at IS NULL
+            )
+            """,
+            Boolean.class, principal.tenantId(), request.roomId());
+        if (!Boolean.TRUE.equals(roomIsActive)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Active room not found");
+        }
 
         String requestHash = sha256(request.toString());
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
@@ -216,20 +232,7 @@ public class BookingController {
         try {
             for (Instant[] slot : slots) {
                 UUID occurrenceId = slots.size() == 1 ? bookingId : UUID.randomUUID();
-                Boolean approvalRequired = tenantJdbc.jdbc().query(
-                    """
-                    SELECT approval_required
-                    FROM booking_rules
-                    WHERE tenant_id = ? AND enabled = true
-                      AND deleted_at IS NULL
-                      AND (room_id IS NULL OR room_id = ?)
-                    ORDER BY room_id NULLS LAST, priority DESC
-                    LIMIT 1
-                    """,
-                    rs -> rs.next() ? rs.getBoolean("approval_required") : true,
-                    principal.tenantId(), request.roomId());
-                String status = Boolean.TRUE.equals(approvalRequired)
-                    ? "PENDING" : "CONFIRMED";
+                String status = "CONFIRMED";
                 tenantJdbc.jdbc().update(
                     """
                     INSERT INTO bookings
@@ -527,7 +530,7 @@ public class BookingController {
                 INSERT INTO bookings
                     (id, tenant_id, room_id, requester_id, title, starts_at, ends_at,
                      status)
-                VALUES (?, ?, ?, ?, 'Waitlist booking', ?, ?, 'PENDING')
+                VALUES (?, ?, ?, ?, 'Waitlist booking', ?, ?, 'CONFIRMED')
                 """,
                 bookingId, tenantId, roomId, requesterId,
                 Timestamp.from(startsAt), Timestamp.from(endsAt));

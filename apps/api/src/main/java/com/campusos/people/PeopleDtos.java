@@ -46,7 +46,9 @@ public final class PeopleDtos {
         UUID departmentId,
         String employeeNumber,
         String designation,
-        BigDecimal workloadLimit
+        BigDecimal workloadLimit,
+        String email,
+        String displayName
     ) {}
 
     public record StaffRequest(
@@ -62,6 +64,8 @@ public final class PeopleDtos {
         UUID userId,
         UUID departmentId,
         String employeeNumber,
-        String roleTitle
+        String roleTitle,
+        String email,
+        String displayName
     ) {}
 }
