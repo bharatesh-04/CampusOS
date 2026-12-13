@@ -41,8 +41,9 @@ webhook secrets respectively.
 
 ## Vercel
 
-Import the repository and set its Vercel Root Directory to the repository root (`.`).
-The root `vercel.json` installs the pnpm workspace and builds `apps/web`; Node.js is pinned
+Import the repository and set its Vercel Root Directory to `apps/web`.
+The Vercel build runs `pnpm build` from the web app directory and uses `.next` as its
+output; pnpm resolves the workspace installation from the repository root. Set Node.js
 to the supported 22.x line.
 
 Set `CAMPUSOS_API_ORIGIN` for Production and Preview to the Render API origin, without a
