@@ -83,6 +83,15 @@ Configure the Vercel custom domain and Render custom domain, then update
 preview origin that needs the shared API. Keep `AUTH_COOKIE_SECURE=true` and verify
 signup, login, and refresh through the Vercel proxy.
 
+## Campus map and bus locations
+
+The campus map is an offline, illustrative 3D-style schematic built from saved building
+records; it is not a surveyed or coordinate-accurate map. Bus markers use simulated
+movement for demonstration and do not report live vehicle positions or ETAs. Neither
+feature requires a third-party map key or external tile service. Live GPS tracking needs
+a configured vehicle-location provider and an authenticated API ingestion path; it is
+not enabled by this deployment.
+
 ## Platform compatibility references
 
 - [Render Docker deploys](https://render.com/docs/docker) and [Blueprint spec](https://render.com/docs/blueprint-spec)

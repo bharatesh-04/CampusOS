@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
 import { ApiError, api } from "../../lib/api";
 import { useAuthStore } from "../../lib/auth-store";
@@ -111,6 +111,14 @@ export default function BookingsPage() {
       setFormError(errorMessage(reason, "Unable to book this room."));
     },
   });
+  const cancelBooking = useMutation({
+    mutationFn: api.deleteBooking,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["bookings", tenantId, 100] });
+      setNotice("Booking cancelled and the room was released.");
+    },
+    onError: (reason) => setFormError(errorMessage(reason, "Unable to cancel this booking.")),
+  });
 
   function openBookingDialog() {
     const start = selectedSlot ?? (() => {
@@ -199,6 +207,7 @@ export default function BookingsPage() {
         </button>
       </div>
       {notice && <div className="inline-toast" role="status">{notice}</div>}
+      {formError && !dialogOpen && <p className="form-error" role="alert">{formError}</p>}
       {!tenantId && <p className="form-error" role="status">Sign in to view and book campus rooms.</p>}
       {tenantId && loadError && (
         <p className="form-error" role="alert">
@@ -300,7 +309,7 @@ export default function BookingsPage() {
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><th>Booking</th><th>Room</th><th>Starts</th><th>Ends</th><th>Status</th></tr>
+              <tr><th>Booking</th><th>Room</th><th>Starts</th><th>Ends</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
             </thead>
             <tbody>
               {confirmedBookings.map((booking) => {
@@ -312,11 +321,24 @@ export default function BookingsPage() {
                     <td>{new Date(booking.startsAt).toLocaleString()}</td>
                     <td>{new Date(booking.endsAt).toLocaleString()}</td>
                     <td><span className="status-badge">{booking.status}</span></td>
+                    <td>
+                      <button
+                        className="icon-button danger-action"
+                        type="button"
+                        aria-label={`Cancel ${booking.title}`}
+                        disabled={cancelBooking.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Cancel booking "${booking.title}"?`)) cancelBooking.mutate(booking.id);
+                        }}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
               {!bookingsQuery.isLoading && confirmedBookings.length === 0 && (
-                <tr><td colSpan={5}>No confirmed bookings match these filters.</td></tr>
+                <tr><td colSpan={6}>No confirmed bookings match these filters.</td></tr>
               )}
             </tbody>
           </table>

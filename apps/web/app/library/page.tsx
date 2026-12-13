@@ -2,10 +2,11 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Search } from "lucide-react";
+import { Download, Pencil, Search, Trash2 } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
 import { ApiError, api } from "../../lib/api";
 import { useAuthStore } from "../../lib/auth-store";
+import type { LibraryBook } from "../../lib/api";
 
 const EMPTY_BOOKS: Awaited<ReturnType<typeof api.libraryBooks>>["items"] = [];
 
@@ -23,6 +24,7 @@ export default function LibraryPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
   const booksQuery = useQuery({
@@ -42,6 +44,25 @@ export default function LibraryPage() {
       await queryClient.invalidateQueries({ queryKey: ["library-books", tenantId] });
       setDialogOpen(false);
       setNotice(`${book.title} was added to the library inventory.`);
+    },
+    onError: (error) => setFormError(message(error)),
+  });
+  const updateBook = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof api.updateLibraryBook>[1] }) =>
+      api.updateLibraryBook(id, body),
+    onSuccess: async (book) => {
+      await queryClient.invalidateQueries({ queryKey: ["library-books", tenantId] });
+      setDialogOpen(false);
+      setEditingBook(null);
+      setNotice(`${book.title} was updated.`);
+    },
+    onError: (error) => setFormError(message(error)),
+  });
+  const deleteBook = useMutation({
+    mutationFn: api.deleteLibraryBook,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["library-books", tenantId] });
+      setNotice("Book removed from the library inventory.");
     },
     onError: (error) => setFormError(message(error)),
   });
@@ -66,7 +87,13 @@ export default function LibraryPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const copies = Number(form.get("copies"));
-    createBook.mutate({
+    const availableCopies = Number(form.get("availableCopies"));
+    if (!Number.isInteger(copies) || copies < 0 || !Number.isInteger(availableCopies)
+      || availableCopies < 0 || availableCopies > copies) {
+      setFormError("Available copies must be between zero and total copies.");
+      return;
+    }
+    const body = {
       accessionNumber: String(form.get("accessionNumber") ?? "").trim(),
       title: String(form.get("title") ?? "").trim(),
       author: String(form.get("author") ?? "").trim(),
@@ -74,9 +101,14 @@ export default function LibraryPage() {
       category: String(form.get("category") ?? "").trim() || null,
       shelfLocation: String(form.get("shelfLocation") ?? "").trim() || null,
       totalCopies: copies,
-      availableCopies: copies,
-      status: "AVAILABLE",
-    });
+      availableCopies,
+      status: availableCopies > 0 ? "AVAILABLE" : "ISSUE_ONLY",
+    };
+    if (editingBook) {
+      updateBook.mutate({ id: editingBook.id, body });
+    } else {
+      createBook.mutate(body);
+    }
   }
 
   return (
@@ -86,6 +118,7 @@ export default function LibraryPage() {
         <button className="button button-primary" type="button" onClick={() => {
           setFormError("");
           setNotice("");
+          setEditingBook(null);
           setDialogOpen(true);
         }} disabled={!tenantId}>Add book</button>
       </div>
@@ -110,7 +143,7 @@ export default function LibraryPage() {
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Accession</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th>Available</th><th>Status</th></tr></thead>
+            <thead><tr><th>Accession</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th>Available</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {books.map((book) => (
                 <tr key={book.id}>
@@ -121,9 +154,19 @@ export default function LibraryPage() {
                   <td>{book.totalCopies}</td>
                   <td>{book.availableCopies}</td>
                   <td><span className={`status-badge ${book.availableCopies === 0 ? "leave" : ""}`}>{book.status}</span></td>
+                  <td className="row-actions">
+                    <button className="icon-button" type="button" aria-label={`Edit ${book.title}`} onClick={() => {
+                      setEditingBook(book);
+                      setFormError("");
+                      setDialogOpen(true);
+                    }}><Pencil size={15} /></button>
+                    <button className="icon-button danger-action" type="button" aria-label={`Delete ${book.title}`} disabled={deleteBook.isPending} onClick={() => {
+                      if (window.confirm(`Remove "${book.title}" from the library?`)) deleteBook.mutate(book.id);
+                    }}><Trash2 size={15} /></button>
+                  </td>
                 </tr>
               ))}
-              {!booksQuery.isLoading && books.length === 0 && <tr><td colSpan={7}>No books match this search.</td></tr>}
+              {!booksQuery.isLoading && books.length === 0 && <tr><td colSpan={8}>No books match this search.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -136,18 +179,21 @@ export default function LibraryPage() {
           if (event.target === event.currentTarget && !createBook.isPending) setDialogOpen(false);
         }}>
           <form className="action-dialog" onSubmit={submitBook}>
-            <h2>Add book</h2>
-            <label>Title<input name="title" required maxLength={300} /></label>
-            <label>Author<input name="author" required maxLength={200} /></label>
-            <label>Accession number<input name="accessionNumber" required maxLength={64} /></label>
-            <label>Category<input name="category" maxLength={100} /></label>
-            <label>ISBN<input name="isbn" maxLength={32} /></label>
-            <label>Shelf location<input name="shelfLocation" maxLength={100} /></label>
-            <label>Copies<input name="copies" type="number" min="1" defaultValue="1" required /></label>
+            <h2>{editingBook ? "Edit book" : "Add book"}</h2>
+            <label>Title<input name="title" required maxLength={300} defaultValue={editingBook?.title ?? ""} /></label>
+            <label>Author<input name="author" required maxLength={200} defaultValue={editingBook?.author ?? ""} /></label>
+            <label>Accession number<input name="accessionNumber" required maxLength={64} defaultValue={editingBook?.accessionNumber ?? ""} /></label>
+            <label>Category<input name="category" maxLength={100} defaultValue={editingBook?.category ?? ""} /></label>
+            <label>ISBN<input name="isbn" maxLength={32} defaultValue={editingBook?.isbn ?? ""} /></label>
+            <label>Shelf location<input name="shelfLocation" maxLength={100} defaultValue={editingBook?.shelfLocation ?? ""} /></label>
+            <label>Total copies<input name="copies" type="number" min="0" defaultValue={editingBook?.totalCopies ?? 1} required /></label>
+            <label>Available copies<input name="availableCopies" type="number" min="0" defaultValue={editingBook?.availableCopies ?? 1} required /></label>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="dialog-actions">
-              <button className="button button-secondary" type="button" onClick={() => setDialogOpen(false)} disabled={createBook.isPending}>Cancel</button>
-              <button className="button button-primary" type="submit" disabled={createBook.isPending}>{createBook.isPending ? "Saving…" : "Create book"}</button>
+              <button className="button button-secondary" type="button" onClick={() => { setDialogOpen(false); setEditingBook(null); }} disabled={createBook.isPending || updateBook.isPending}>Cancel</button>
+              <button className="button button-primary" type="submit" disabled={createBook.isPending || updateBook.isPending}>
+                {createBook.isPending || updateBook.isPending ? "Saving…" : editingBook ? "Save changes" : "Create book"}
+              </button>
             </div>
           </form>
         </div>

@@ -13,6 +13,7 @@ import {
   Bell,
   Library,
   Bus,
+  Map,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuthStore } from "../lib/auth-store";
@@ -25,6 +26,7 @@ const navigation = [
   { label: "Timetable", href: "/timetable", icon: TableProperties },
   { label: "People", href: "/people", icon: Users },
   { label: "Facilities", href: "/facilities", icon: Building2 },
+  { label: "Campus map", href: "/map", icon: Map },
   { label: "Library", href: "/library", icon: Library },
   { label: "Bus", href: "/bus", icon: Bus },
   { label: "Administration", href: "/admin", icon: Settings },
@@ -60,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {navigation.map((item) => {
             const Icon = item.icon;
             return (
-              <a className="nav-item" href={item.href} key={item.href}>
+              <a className="nav-item" href={item.href} key={item.href} aria-label={item.label}>
                 <Icon size={18} aria-hidden="true" />
                 <span>{item.label}</span>
               </a>

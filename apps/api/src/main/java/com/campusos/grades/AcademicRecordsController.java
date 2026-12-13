@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -392,16 +393,66 @@ public class AcademicRecordsController {
                 HttpStatus.BAD_REQUEST, "endsAt must be after startsAt");
         }
         UUID id = UUID.randomUUID();
-        tenantJdbc.jdbc().update(
-            """
-            INSERT INTO timetable_slots
-                (id, tenant_id, term_id, section_id, room_id, faculty_id,
-                 starts_at, ends_at, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
-            """,
-            id, principal.tenantId(), request.termId(), request.sectionId(),
-            request.roomId(), request.facultyId(), Timestamp.from(request.startsAt()),
-            Timestamp.from(request.endsAt()));
+        try {
+            tenantJdbc.jdbc().update(
+                """
+                INSERT INTO timetable_slots
+                    (id, tenant_id, term_id, section_id, room_id, faculty_id,
+                     starts_at, ends_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
+                """,
+                id, principal.tenantId(), request.termId(), request.sectionId(),
+                request.roomId(), request.facultyId(), Timestamp.from(request.startsAt()),
+                Timestamp.from(request.endsAt()));
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            if (isTimetableOverlap(exception)) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Room, faculty or section already has a slot at this time");
+            }
+            throw exception;
+        }
+        return new AcademicRecordsDtos.TimetableResponse(
+            id, request.termId(), request.sectionId(), request.roomId(),
+            request.facultyId(), request.startsAt(), request.endsAt(),
+            "PUBLISHED", null);
+    }
+
+    @PutMapping("/timetable/{id}")
+    @Transactional
+    public AcademicRecordsDtos.TimetableResponse updateTimetableSlot(
+        @AuthenticationPrincipal UserPrincipal principal,
+        @PathVariable UUID id,
+        @Valid @RequestBody AcademicRecordsDtos.TimetableRequest request
+    ) {
+        tenantJdbc.setContext(principal.tenantId());
+        if (!request.endsAt().isAfter(request.startsAt())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "endsAt must be after startsAt");
+        }
+        try {
+            int updated = tenantJdbc.jdbc().update(
+                """
+                UPDATE timetable_slots
+                SET term_id = ?, section_id = ?, room_id = ?, faculty_id = ?,
+                    starts_at = ?, ends_at = ?, status = 'PUBLISHED',
+                    conflict_explanation = NULL, updated_at = now(), version = version + 1
+                WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL
+                """,
+                request.termId(), request.sectionId(), request.roomId(), request.facultyId(),
+                Timestamp.from(request.startsAt()), Timestamp.from(request.endsAt()),
+                id, principal.tenantId());
+            if (updated == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Timetable slot not found");
+            }
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            if (isTimetableOverlap(exception)) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Room, faculty or section already has a slot at this time");
+            }
+            throw exception;
+        }
         return new AcademicRecordsDtos.TimetableResponse(
             id, request.termId(), request.sectionId(), request.roomId(),
             request.facultyId(), request.startsAt(), request.endsAt(),
@@ -461,5 +512,17 @@ public class AcademicRecordsController {
                 + "WHERE tenant_id = ? AND id = ?",
             principal.tenantId(), id);
         return ResponseEntity.noContent().build();
+    }
+
+    private static boolean isTimetableOverlap(
+        org.springframework.dao.DataIntegrityViolationException exception
+    ) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sqlException
+                && "23P01".equals(sqlException.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 }

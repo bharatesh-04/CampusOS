@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, MoreHorizontal, Search } from "lucide-react";
+import { Download, Pencil, Search, Trash2, Upload } from "lucide-react";
 import { AppShell } from "../../components/app-shell";
 import { ApiError, api } from "../../lib/api";
+import type { Student, StudentImportResponse } from "../../lib/api";
 import { useAuthStore } from "../../lib/auth-store";
 
 const EMPTY_PROGRAMS: Awaited<ReturnType<typeof api.programs>>["items"] = [];
@@ -25,8 +26,11 @@ export default function StudentsPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
+  const [importReport, setImportReport] = useState<StudentImportResponse | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
   const studentsQuery = useQuery({
     queryKey: ["students", tenantId, page, search],
     queryFn: () => api.students(tenantId, page, 20, search),
@@ -49,6 +53,14 @@ export default function StudentsPage() {
     () => new Map(programs.map((program) => [program.id, program.name])),
     [programs]
   );
+  const programCodeById = useMemo(
+    () => new Map(programs.map((program) => [program.id, program.code])),
+    [programs]
+  );
+  const termCodeById = useMemo(
+    () => new Map(terms.map((term) => [term.id, term.code])),
+    [terms]
+  );
   const createStudent = useMutation({
     mutationFn: api.createStudent,
     onSuccess: async (student) => {
@@ -58,6 +70,36 @@ export default function StudentsPage() {
       setNotice(`${student.displayName} added to the student directory.`);
     },
     onError: (reason) => setFormError(errorMessage(reason, "Unable to add this student.")),
+  });
+  const updateStudent = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof api.updateStudent>[1] }) =>
+      api.updateStudent(id, body),
+    onSuccess: async (student) => {
+      await queryClient.invalidateQueries({ queryKey: ["students", tenantId] });
+      setDialogOpen(false);
+      setEditingStudent(null);
+      setNotice(`${student.displayName} was updated.`);
+    },
+    onError: (reason) => setFormError(errorMessage(reason, "Unable to update this student.")),
+  });
+  const deleteStudent = useMutation({
+    mutationFn: api.deleteStudent,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["students", tenantId] });
+      setSelected([]);
+      setNotice("Student removed from the directory.");
+    },
+    onError: (reason) => setFormError(errorMessage(reason, "Unable to remove this student.")),
+  });
+  const importStudents = useMutation({
+    mutationFn: api.importStudents,
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ["students", tenantId] });
+      setImportReport(result);
+      setNotice(`Import complete: ${result.accepted} accepted, ${result.rejected} rejected.`);
+      setFormError("");
+    },
+    onError: (reason) => setFormError(errorMessage(reason, "Unable to import students.")),
   });
 
   function toggleAll() {
@@ -70,14 +112,14 @@ export default function StudentsPage() {
 
   function exportStudents() {
     const csv = [
-      ["roll_number", "name", "email", "program", "status"].map(csvCell).join(","),
+      ["email", "display_name", "roll_number", "program_code", "term_code"].map(csvCell).join(","),
       ...students.map((student) =>
         [
-          student.rollNumber,
-          student.displayName,
           student.email,
-          programById.get(student.programId) ?? "",
-          student.admissionStatus,
+          student.displayName,
+          student.rollNumber,
+          programCodeById.get(student.programId) ?? "",
+          termCodeById.get(student.admissionTermId) ?? "",
         ].map(csvCell).join(",")
       ),
     ].join("\n");
@@ -86,19 +128,44 @@ export default function StudentsPage() {
     link.href = url;
     link.download = "students.csv";
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  function downloadImportTemplate() {
+    const csv = "email,display_name,roll_number,program_code,term_code\n";
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "students-import-template.csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    setNotice("");
+    setFormError("");
+    setImportReport(null);
+    importStudents.mutate(file);
   }
 
   function submitStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    createStudent.mutate({
+    const body = {
       displayName: String(form.get("displayName") ?? "").trim(),
       email: String(form.get("email") ?? "").trim(),
       rollNumber: String(form.get("rollNumber") ?? "").trim(),
       programId: String(form.get("programId") ?? ""),
       admissionTermId: String(form.get("admissionTermId") ?? ""),
-    });
+    };
+    if (editingStudent) {
+      updateStudent.mutate({ id: editingStudent.id, body });
+    } else {
+      createStudent.mutate(body);
+    }
   }
 
   const loadError = studentsQuery.error || programsQuery.error || termsQuery.error;
@@ -114,6 +181,7 @@ export default function StudentsPage() {
           onClick={() => {
             setFormError("");
             setNotice("");
+            setEditingStudent(null);
             setDialogOpen(true);
           }}
           disabled={!tenantId || programs.length === 0 || terms.length === 0}
@@ -122,6 +190,7 @@ export default function StudentsPage() {
         </button>
       </div>
       {notice && <div className="inline-toast" role="status">{notice}</div>}
+      {formError && !dialogOpen && <p className="form-error" role="alert">{formError}</p>}
       {!tenantId && <p className="form-error" role="status">Sign in to manage students.</p>}
       {tenantId && loadError && (
         <p className="form-error" role="alert">
@@ -135,6 +204,14 @@ export default function StudentsPage() {
       )}
       <section className="data-panel">
         <div className="table-toolbar">
+          <input
+            ref={importInput}
+            className="sr-only"
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Choose student CSV file"
+            onChange={handleImportFile}
+          />
           <label className="table-search">
             <Search size={16} />
             <input
@@ -151,12 +228,42 @@ export default function StudentsPage() {
           <button
             className="button button-secondary"
             type="button"
+            onClick={() => importInput.current?.click()}
+            disabled={!tenantId || importStudents.isPending}
+          >
+            <Upload size={16} /> {importStudents.isPending ? "Importing…" : "Import CSV"}
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
             onClick={exportStudents}
             disabled={students.length === 0}
           >
             <Download size={16} /> Export page
           </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={downloadImportTemplate}
+          >
+            CSV template
+          </button>
         </div>
+        {importReport && importReport.errors.length > 0 && (
+          <div className="form-error" role="status">
+            <p>Rows needing attention:</p>
+            <ul>
+              {importReport.errors.slice(0, 10).map((error) => (
+                <li key={`${error.row}-${error.field}`}>
+                  Row {error.row}: {error.message}
+                </li>
+              ))}
+            </ul>
+            {importReport.errors.length > 10 && (
+              <p>{importReport.errors.length - 10} more rows were rejected.</p>
+            )}
+          </div>
+        )}
         <div className="table-scroll">
           <table>
             <thead>
@@ -201,10 +308,27 @@ export default function StudentsPage() {
                     <button
                       className="icon-button"
                       type="button"
-                      aria-label={`Actions for ${student.displayName}`}
-                      onClick={() => setNotice(`${student.displayName} · ${student.email}`)}
+                      aria-label={`Edit ${student.displayName}`}
+                      onClick={() => {
+                        setEditingStudent(student);
+                        setFormError("");
+                        setDialogOpen(true);
+                      }}
                     >
-                      <MoreHorizontal size={16} />
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      className="icon-button danger-action"
+                      type="button"
+                      aria-label={`Delete ${student.displayName}`}
+                      disabled={deleteStudent.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Remove ${student.displayName} from the student directory?`)) {
+                          deleteStudent.mutate(student.id);
+                        }
+                      }}
+                    >
+                      <Trash2 size={15} />
                     </button>
                   </td>
                 </tr>
@@ -245,29 +369,29 @@ export default function StudentsPage() {
           if (event.target === event.currentTarget) setDialogOpen(false);
         }}>
           <form className="action-dialog" onSubmit={submitStudent}>
-            <h2>Add student</h2>
-            <label>Name<input name="displayName" required maxLength={200} /></label>
-            <label>Email<input name="email" type="email" required maxLength={320} /></label>
-            <label>Roll number<input name="rollNumber" required maxLength={64} /></label>
+            <h2>{editingStudent ? "Edit student" : "Add student"}</h2>
+            <label>Name<input name="displayName" required maxLength={200} defaultValue={editingStudent?.displayName ?? ""} /></label>
+            <label>Email<input name="email" type="email" required maxLength={320} defaultValue={editingStudent?.email ?? ""} /></label>
+            <label>Roll number<input name="rollNumber" required maxLength={64} defaultValue={editingStudent?.rollNumber ?? ""} /></label>
             <label>
               Program
-              <select name="programId" required defaultValue="">
+              <select name="programId" required defaultValue={editingStudent?.programId ?? ""}>
                 <option value="" disabled>Select a program</option>
                 {programs.map((program) => <option value={program.id} key={program.id}>{program.code} · {program.name}</option>)}
               </select>
             </label>
             <label>
               Admission term
-              <select name="admissionTermId" required defaultValue="">
+              <select name="admissionTermId" required defaultValue={editingStudent?.admissionTermId ?? ""}>
                 <option value="" disabled>Select a term</option>
                 {terms.map((term) => <option value={term.id} key={term.id}>{term.name}</option>)}
               </select>
             </label>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="dialog-actions">
-              <button className="button button-secondary" type="button" onClick={() => setDialogOpen(false)}>Cancel</button>
-              <button className="button button-primary" type="submit" disabled={createStudent.isPending}>
-                {createStudent.isPending ? "Saving…" : "Create student"}
+              <button className="button button-secondary" type="button" onClick={() => { setDialogOpen(false); setEditingStudent(null); }}>Cancel</button>
+              <button className="button button-primary" type="submit" disabled={createStudent.isPending || updateStudent.isPending}>
+                {createStudent.isPending || updateStudent.isPending ? "Saving…" : editingStudent ? "Save changes" : "Create student"}
               </button>
             </div>
           </form>

@@ -132,7 +132,7 @@ test("dashboard shows real campus metrics and resource links", async ({ page }) 
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Campus dashboard" })).toBeVisible();
   await expect(page.getByText("Sign in to see campus data.")).toBeVisible();
-  await expect(page.getByText("Student records")).toBeVisible();
+  await expect(page.getByText("Student records", { exact: true })).toBeVisible();
   await expect(page.getByText("Manage resources")).toBeVisible();
 });
 

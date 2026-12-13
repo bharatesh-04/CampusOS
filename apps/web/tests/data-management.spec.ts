@@ -58,6 +58,10 @@ async function mockApi(page: Page, handler: ApiHandler) {
       await route.fulfill({ status: 404, json: { title: "Not found" }, headers });
       return;
     }
+    if (response.status === 204) {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
     await route.fulfill({
       status: response.status ?? 200,
       json: response.body,
@@ -194,7 +198,7 @@ test("people form creates and reloads a faculty record", async ({ page }) => {
   await page.getByLabel("Name").fill("Jordan Faculty");
   await page.getByLabel("Email").fill("jordan@example.edu");
   await page.getByLabel("Employee number").fill("FAC-9001");
-  await page.getByLabel("Department").selectOption(departmentId);
+  await page.locator(".action-dialog").getByLabel("Department").selectOption(departmentId);
   await page.getByLabel("Designation").fill("Lecturer");
   await page.getByRole("button", { name: "Create person" }).click();
 
@@ -220,6 +224,15 @@ test("library form adds a book and exports current search results", async ({ pag
       books.push(book);
       return { status: 201, body: book };
     }
+    if (path === `/api/v1/library/books/${books[0]?.id}` && method === "PUT") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      Object.assign(books[0], submitted);
+      return { body: books[0] };
+    }
+    if (path === `/api/v1/library/books/${books[0]?.id}` && method === "DELETE") {
+      books.splice(0, 1);
+      return { status: 204, body: {} };
+    }
     if (path === "/api/v1/library/books") return { body: pageResponse(books) };
     return undefined;
   });
@@ -230,7 +243,8 @@ test("library form adds a book and exports current search results", async ({ pag
   await page.getByLabel("Author").fill("A. Author");
   await page.getByLabel("Accession number").fill("LIB-9001");
   await page.getByLabel("Category").fill("Computer Science");
-  await page.getByLabel("Copies").fill("4");
+  await page.getByLabel("Total copies").fill("4");
+  await page.getByLabel("Available copies").fill("4");
   await page.getByRole("button", { name: "Create book" }).click();
 
   await expect(page.getByText("Reliable Systems was added to the library inventory.")).toBeVisible();
@@ -243,11 +257,23 @@ test("library form adds a book and exports current search results", async ({ pag
     availableCopies: 4,
     status: "AVAILABLE",
   });
+
+  await page.getByRole("button", { name: "Edit Reliable Systems" }).click();
+  await page.getByLabel("Title").fill("Reliable Systems, Second Edition");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Reliable Systems, Second Edition was updated.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Reliable Systems, Second Edition/ })).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete Reliable Systems, Second Edition" }).click();
+  await expect(page.getByRole("status")).toContainText("Book removed from the library inventory");
+  await expect(page.getByText("No books match this search.")).toBeVisible();
 });
 
-test("timetable form publishes a saved slot immediately", async ({ page }) => {
+test("timetable creates, displays, and edits a saved slot", async ({ page }) => {
   const slots: Array<Record<string, unknown>> = [];
   let submitted: Record<string, unknown> | undefined;
+  let updateRequests = 0;
   await seedSession(page);
   await mockApi(page, (path, method, request) => {
     if (path === "/api/v1/terms") {
@@ -273,30 +299,120 @@ test("timetable form publishes a saved slot immediately", async ({ page }) => {
       slots.push(slot);
       return { status: 201, body: slot };
     }
+    if (path === "/api/v1/timetable/slot-created-e2e" && method === "PUT") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      updateRequests++;
+      if (updateRequests > 1) {
+        return {
+          status: 409,
+          body: {
+            title: "Conflict",
+            detail: "Room, faculty or section already has a slot at this time",
+            status: 409,
+          },
+        };
+      }
+      const slot = { ...slots[0], ...submitted, status: "PUBLISHED", conflictExplanation: null };
+      slots[0] = slot;
+      return { body: slot };
+    }
     if (path === "/api/v1/timetable") return { body: pageResponse(slots) };
     return undefined;
   });
 
   await page.goto("/timetable");
-  const expectedStart = await page.evaluate(() => new Date("2026-10-12T09:00").toISOString());
-  const expectedEnd = await page.evaluate(() => new Date("2026-10-12T10:00").toISOString());
+  const expectedTimes = await page.evaluate(() => {
+    const start = new Date();
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    start.setHours(9, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(10);
+    const localInput = (date: Date) =>
+      new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    return { startInput: localInput(start), endInput: localInput(end), start: start.toISOString(), end: end.toISOString() };
+  });
   await page.getByRole("button", { name: "Add slot" }).click();
   await page.getByLabel("Section").selectOption(sectionId);
   await page.getByLabel("Room").selectOption(roomId);
   await page.getByLabel("Faculty").selectOption(facultyId);
-  await page.getByLabel("Starts").fill("2026-10-12T09:00");
-  await page.getByLabel("Ends").fill("2026-10-12T10:00");
+  await page.getByLabel("Starts").fill(expectedTimes.startInput);
+  await page.getByLabel("Ends").fill(expectedTimes.endInput);
   await page.getByRole("button", { name: "Create slot" }).click();
 
   await expect(page.getByRole("status")).toContainText("Slot for CS-101-A was published");
   await expect(page.getByRole("row", { name: /CS-101-A.*SCI-101.*Jordan Faculty.*PUBLISHED/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /CS-101-A/ })).toBeVisible();
   expect(submitted).toMatchObject({
     termId,
     sectionId,
     roomId,
     facultyId,
-    startsAt: expectedStart,
-    endsAt: expectedEnd,
+    startsAt: expectedTimes.start,
+    endsAt: expectedTimes.end,
   });
+
+  await page.getByRole("button", { name: /CS-101-A/ }).click();
+  await expect(page.getByRole("heading", { name: "Edit timetable slot" })).toBeVisible();
+  const updatedTimes = await page.evaluate((startInput) => {
+    const start = new Date(startInput);
+    start.setHours(start.getHours() + 1);
+    const end = new Date(start);
+    end.setHours(end.getHours() + 1);
+    const localInput = (date: Date) =>
+      new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    return { startInput: localInput(start), endInput: localInput(end), start: start.toISOString(), end: end.toISOString() };
+  }, expectedTimes.startInput);
+  await page.getByLabel("Starts").fill(updatedTimes.startInput);
+  await page.getByLabel("Ends").fill(updatedTimes.endInput);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toContainText("Slot for CS-101-A was updated");
+  expect(submitted).toMatchObject({
+    startsAt: updatedTimes.start,
+    endsAt: updatedTimes.end,
+  });
+
+  await page.getByRole("button", { name: /CS-101-A/ }).click();
+  const conflictTimes = await page.evaluate((startInput) => {
+    const start = new Date(startInput);
+    start.setHours(start.getHours() + 1);
+    const end = new Date(start);
+    end.setHours(end.getHours() + 1);
+    const localInput = (date: Date) =>
+      new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    return { startInput: localInput(start), endInput: localInput(end) };
+  }, updatedTimes.startInput);
+  await page.getByLabel("Starts").fill(conflictTimes.startInput);
+  await page.getByLabel("Ends").fill(conflictTimes.endInput);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.locator(".action-dialog p[role='alert']")).toContainText(
+    "Room, faculty or section already has a slot at this time"
+  );
+});
+
+test("campus map shows saved buildings and marks bus movement as simulated", async ({ page }) => {
+  await seedSession(page);
+  await mockApi(page, (path) => {
+    if (path === "/api/v1/buildings") {
+      return { body: pageResponse([{ id: buildingId, code: "SCI", name: "Science Hall", address: null }]) };
+    }
+    if (path === "/api/v1/transport/buses") {
+      return { body: pageResponse([{
+        id: "bus-map-e2e",
+        busNumber: "BUS-01",
+        routeId: "route-map-e2e",
+        registrationNumber: "MAP-01",
+        driverName: "Driver",
+        capacity: 30,
+        status: "IN_SERVICE",
+      }]) };
+    }
+    return undefined;
+  });
+
+  await page.goto("/map");
+  await expect(page.getByText("Science Hall")).toBeVisible();
+  await expect(page.getByText("not geographically accurate")).toBeVisible();
+  await expect(page.getByLabel("Simulated position of bus BUS-01")).toBeVisible();
+  await expect(page.getByText(/simulated bus moving/)).toBeVisible();
 });
 

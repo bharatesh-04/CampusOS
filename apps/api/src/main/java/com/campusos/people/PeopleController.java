@@ -8,6 +8,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -36,10 +37,10 @@ public class PeopleController {
         @AuthenticationPrincipal UserPrincipal principal
     ) {
         tenantJdbc.setContext(principal.tenantId());
-        List<String> rows = tenantJdbc.jdbc().queryForList(
+        List<String> rows = tenantJdbc.jdbc().query(
             """
-            SELECT u.email || ',' || u.display_name || ',' || s.roll_number
-                   || ',' || p.code || ',' || t.code AS csv_row
+            SELECT u.email, u.display_name, s.roll_number,
+                   p.code AS program_code, t.code AS term_code
             FROM students s
             JOIN users u ON u.id = s.user_id
             JOIN programs p ON p.id = s.program_id
@@ -47,7 +48,13 @@ public class PeopleController {
             WHERE s.tenant_id = ? AND s.deleted_at IS NULL
             ORDER BY s.roll_number
             """,
-            String.class,
+            (rs, row) -> csvRow(
+                rs.getString("email"),
+                rs.getString("display_name"),
+                rs.getString("roll_number"),
+                rs.getString("program_code"),
+                rs.getString("term_code")
+            ),
             principal.tenantId()
         );
         String csv = "email,display_name,roll_number,program_code,term_code\n"
@@ -253,10 +260,11 @@ public class PeopleController {
             reader.readLine();
             while ((line = reader.readLine()) != null) {
                 row++;
-                String[] columns = line.split(",", -1);
-                if (columns.length != 5) {
+                String[] columns = parseCsvRow(line);
+                if (columns == null || columns.length != 5) {
                     rejected++;
-                    errors.add(new PeopleDtos.StudentBulkError(row, "row", "Expected 5 columns", line));
+                    errors.add(new PeopleDtos.StudentBulkError(
+                        row, "row", "Expected 5 valid CSV columns", line));
                     continue;
                 }
                 String email = columns[0].trim();
@@ -305,6 +313,49 @@ public class PeopleController {
         return new PeopleDtos.StudentBulkResponse(accepted, rejected, errors);
     }
 
+    private static String csvRow(String... values) {
+        return Arrays.stream(values)
+            .map(value -> "\"" + value.replace("\"", "\"\"") + "\"")
+            .collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private static String[] parseCsvRow(String line) {
+        List<String> values = new ArrayList<>();
+        StringBuilder value = new StringBuilder();
+        boolean quoted = false;
+        boolean closedQuote = false;
+        for (int index = 0; index < line.length(); index++) {
+            char character = line.charAt(index);
+            if (quoted) {
+                if (character == '"' && index + 1 < line.length()
+                    && line.charAt(index + 1) == '"') {
+                    value.append('"');
+                    index++;
+                } else if (character == '"') {
+                    quoted = false;
+                    closedQuote = true;
+                } else {
+                    value.append(character);
+                }
+            } else if (character == ',') {
+                values.add(value.toString());
+                value.setLength(0);
+                closedQuote = false;
+            } else if (character == '"' && value.isEmpty() && !closedQuote) {
+                quoted = true;
+            } else if (closedQuote && !Character.isWhitespace(character)) {
+                return null;
+            } else if (!closedQuote) {
+                value.append(character);
+            }
+        }
+        if (quoted) {
+            return null;
+        }
+        values.add(value.toString());
+        return values.toArray(String[]::new);
+    }
+
     @GetMapping("/faculty")
     @Transactional(readOnly = true)
     public PageResponse<PeopleDtos.FacultyResponse> faculty(
@@ -316,7 +367,8 @@ public class PeopleController {
         tenantJdbc.setContext(principal.tenantId());
         int boundedSize = Math.min(Math.max(size, 1), 100);
         int offset = Math.max(page, 0) * boundedSize;
-        String pattern = "%" + search.toLowerCase() + "%";
+        String normalizedSearch = search.trim().toLowerCase();
+        String pattern = "%" + normalizedSearch + "%";
         List<PeopleDtos.FacultyResponse> items = tenantJdbc.jdbc().query(
             """
             SELECT f.id, f.user_id, f.department_id, f.employee_number,
@@ -324,7 +376,8 @@ public class PeopleController {
             FROM faculty f
             JOIN users u ON u.id = f.user_id
             WHERE f.tenant_id = ? AND f.deleted_at IS NULL
-              AND (? = '' OR lower(f.employee_number) LIKE ? OR lower(u.display_name) LIKE ?)
+              AND (? = '' OR lower(f.employee_number) LIKE ?
+                   OR lower(u.display_name) LIKE ? OR lower(u.email) LIKE ?)
             ORDER BY f.employee_number LIMIT ? OFFSET ?
             """,
             (rs, row) -> new PeopleDtos.FacultyResponse(
@@ -334,11 +387,18 @@ public class PeopleController {
                 rs.getBigDecimal("workload_limit"), rs.getString("email"),
                 rs.getString("display_name")
             ),
-            principal.tenantId(), search, pattern, pattern, boundedSize, offset
+            principal.tenantId(), normalizedSearch, pattern, pattern, pattern,
+            boundedSize, offset
         );
         long total = tenantJdbc.jdbc().queryForObject(
-            "SELECT count(*) FROM faculty WHERE tenant_id = ? AND deleted_at IS NULL",
-            Long.class, principal.tenantId());
+            """
+            SELECT count(*) FROM faculty f
+            JOIN users u ON u.id = f.user_id AND u.tenant_id = f.tenant_id
+            WHERE f.tenant_id = ? AND f.deleted_at IS NULL
+              AND (? = '' OR lower(f.employee_number) LIKE ?
+                   OR lower(u.display_name) LIKE ? OR lower(u.email) LIKE ?)
+            """,
+            Long.class, principal.tenantId(), normalizedSearch, pattern, pattern, pattern);
         return new PageResponse<>(items, page, boundedSize, total,
             (int) ((total + boundedSize - 1) / boundedSize));
     }
@@ -423,17 +483,22 @@ public class PeopleController {
     public PageResponse<PeopleDtos.StaffResponse> staff(
         @AuthenticationPrincipal UserPrincipal principal,
         @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "20") int size
+        @RequestParam(defaultValue = "20") int size,
+        @RequestParam(defaultValue = "") String search
     ) {
         tenantJdbc.setContext(principal.tenantId());
         int boundedSize = Math.min(Math.max(size, 1), 100);
         int offset = Math.max(page, 0) * boundedSize;
+        String normalizedSearch = search.trim().toLowerCase();
+        String pattern = "%" + normalizedSearch + "%";
         List<PeopleDtos.StaffResponse> items = tenantJdbc.jdbc().query(
             """
             SELECT s.id, s.user_id, s.department_id, s.employee_number,
                    s.role_title, u.email, u.display_name
             FROM staff s JOIN users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
             WHERE s.tenant_id = ? AND s.deleted_at IS NULL
+              AND (? = '' OR lower(s.employee_number) LIKE ?
+                   OR lower(u.display_name) LIKE ? OR lower(u.email) LIKE ?)
             ORDER BY employee_number LIMIT ? OFFSET ?
             """,
             (rs, row) -> new PeopleDtos.StaffResponse(
@@ -441,10 +506,17 @@ public class PeopleController {
                 rs.getObject("department_id", UUID.class),
                 rs.getString("employee_number"), rs.getString("role_title"),
                 rs.getString("email"), rs.getString("display_name")),
-            principal.tenantId(), boundedSize, offset);
+            principal.tenantId(), normalizedSearch, pattern, pattern, pattern,
+            boundedSize, offset);
         long total = tenantJdbc.jdbc().queryForObject(
-            "SELECT count(*) FROM staff WHERE tenant_id = ? AND deleted_at IS NULL",
-            Long.class, principal.tenantId());
+            """
+            SELECT count(*) FROM staff s
+            JOIN users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
+            WHERE s.tenant_id = ? AND s.deleted_at IS NULL
+              AND (? = '' OR lower(s.employee_number) LIKE ?
+                   OR lower(u.display_name) LIKE ? OR lower(u.email) LIKE ?)
+            """,
+            Long.class, principal.tenantId(), normalizedSearch, pattern, pattern, pattern);
         return new PageResponse<>(items, page, boundedSize, total,
             (int) ((total + boundedSize - 1) / boundedSize));
     }
